@@ -1,9 +1,20 @@
 import { redirect } from "next/navigation";
 import { ensureDemoLeague } from "@/lib/db/leagues";
-import { requireRequestUser } from "@/lib/current-user";
+import { isAuthError, requireRequestUser } from "@/lib/current-user";
+
+export const dynamic = "force-dynamic";
 
 export default async function DemoLeagueRedirectPage() {
-  const user = await requireRequestUser();
+  let user: Awaited<ReturnType<typeof requireRequestUser>>;
+  try {
+    user = await requireRequestUser();
+  } catch (error) {
+    if (isAuthError(error)) {
+      redirect(`/login?callbackUrl=${encodeURIComponent("/leagues/demo")}`);
+    }
+    throw error;
+  }
+
   const league = await ensureDemoLeague(user.id);
 
   if (!league) {

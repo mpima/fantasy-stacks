@@ -11,6 +11,7 @@ type FormState = {
   season: string;
   scoringNotes: string;
   description: string;
+  draftBudget: string;
 };
 
 const DEFAULT_VALUES: FormState = {
@@ -18,6 +19,7 @@ const DEFAULT_VALUES: FormState = {
   season: "2025",
   scoringNotes: "Head-to-head • Market impact",
   description: "",
+  draftBudget: "100000",
 };
 
 export function CreateLeagueForm() {
@@ -43,6 +45,7 @@ export function CreateLeagueForm() {
       isPublic: true,
       maxTeams: 10,
       scoringNotes: form.scoringNotes.trim() || null,
+      draftBudget: Number(form.draftBudget) || 0,
     };
   }
 
@@ -114,6 +117,19 @@ export function CreateLeagueForm() {
                 onChange={handleChange}
                 className="w-full rounded-2xl border border-soft bg-background-soft px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40"
               />
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs font-semibold uppercase tracking-[0.3em] text-muted-foreground">Draft budget</label>
+              <input
+                name="draftBudget"
+                value={form.draftBudget}
+                onChange={handleChange}
+                type="number"
+                min="0"
+                step="100"
+                className="w-full rounded-2xl border border-soft bg-background-soft px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40"
+              />
+              <p className="text-xs text-muted-foreground">Total funds each team can spend on draft picks.</p>
             </div>
           </div>
           <div className="space-y-2">

@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/toast";
 
 type DraftRoomProps = {
   initialLeague: LeagueDashboard;
-  assets: { symbol: string; name: string }[];
+  assets: { symbol: string; name: string; price: number; percentChange: number; rank: number }[];
   leagueId: string;
 };
 
@@ -19,6 +19,10 @@ export function DraftRoom({ initialLeague, assets, leagueId }: DraftRoomProps) {
 
   const draftState = computeDraftState(league);
   const onTheClockTeam = league.teams.find((team) => team.id === draftState.currentTeamId);
+  const remainingBudget = onTheClockTeam?.draftBudgetRemaining ?? 0;
+
+  const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+  const changeFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, signDisplay: "always" });
 
   async function handlePick(symbol: string) {
     if (!draftState.currentTeamId) return;
@@ -50,29 +54,57 @@ export function DraftRoom({ initialLeague, assets, leagueId }: DraftRoomProps) {
           <p className="mt-2 text-2xl font-semibold text-foreground">{onTheClockTeam?.name ?? "TBD"}</p>
           <p className="text-sm text-muted-foreground">{onTheClockTeam?.owner?.name ?? "Commissioner"}</p>
           <p className="mt-2 text-xs text-muted-foreground">
-            Round {draftState.round} · Pick {draftState.pickNumber}
+            Round {draftState.round} · Pick {draftState.roundPick} · Overall {draftState.overallPick}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Budget remaining: {currency.format(remainingBudget)}
           </p>
         </div>
         <div className="rounded-2xl border border-soft bg-surface-soft p-5 text-sm text-muted-foreground">
-          <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Draftable assets</p>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {assets.map((asset) => (
-              <button
-                key={asset.symbol}
-                className="flex items-center justify-between rounded-xl border border-soft bg-background-soft px-3 py-2 text-left text-foreground transition hover:border-accent-soft hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
-                onClick={() => handlePick(asset.symbol)}
-                disabled={!!pendingSymbol}
-              >
-                <span>
-                  <span className="font-semibold">{asset.symbol}</span> · {asset.name}
-                </span>
-                {pendingSymbol === asset.symbol ? (
-                  <span className="text-xs text-muted-foreground">Picking…</span>
-                ) : (
-                  <span className="text-xs text-muted-foreground">Draft</span>
-                )}
-              </button>
-            ))}
+          <div className="flex items-center justify-between">
+            <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Draftable assets</p>
+            <p className="text-xs text-muted-foreground">Sorted by rank · tap to draft</p>
+          </div>
+          <div className="mt-3 overflow-auto rounded-xl border border-soft">
+            <div className="grid min-w-[720px] grid-cols-[70px_minmax(0,1fr)_140px_120px_110px] items-center gap-3 bg-background-soft px-3 py-2 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+              <span>Rank</span>
+              <span>Ticker</span>
+              <span className="text-right">Price</span>
+              <span className="text-right">% change</span>
+              <span className="text-right">Action</span>
+            </div>
+            <div className="divide-y divide-soft">
+              {assets.map((asset) => {
+                const overBudget = asset.price > remainingBudget;
+                const isPicking = pendingSymbol === asset.symbol;
+                return (
+                  <button
+                    key={asset.symbol}
+                    className="grid w-full min-w-[720px] grid-cols-[70px_minmax(0,1fr)_140px_120px_110px] items-center gap-3 bg-background px-3 py-2 text-left text-foreground transition hover:bg-surface-soft/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60"
+                    onClick={() => handlePick(asset.symbol)}
+                    disabled={!!pendingSymbol || overBudget}
+                  >
+                    <span className="text-xs font-semibold text-muted-foreground">#{asset.rank}</span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-sm font-semibold">{asset.symbol}</span>
+                      <span className="text-xs text-muted-foreground truncate">{asset.name}</span>
+                    </span>
+                    <span className="whitespace-nowrap text-right text-sm">{currency.format(asset.price)}</span>
+                    <span
+                      className={
+                        "text-right text-sm " +
+                        (asset.percentChange > 0 ? "text-emerald-500" : asset.percentChange < 0 ? "text-red-500" : "text-muted-foreground")
+                      }
+                    >
+                      {changeFormatter.format(asset.percentChange)}%
+                    </span>
+                    <span className="whitespace-nowrap text-right text-xs text-muted-foreground">
+                      {isPicking ? "Picking…" : overBudget ? "Over budget" : "Draft"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </Card>

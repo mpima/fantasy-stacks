@@ -22,6 +22,9 @@ Premium fantasy investing surfaces for drafting stock portfolios, tracking live 
    cp .env.example .env.local
    # update DATABASE_URL if you are not using docker-compose
    # set FINNHUB_API_KEY for live quotes (optional)
+   # set AUTH_SHARED_SECRET and NEXTAUTH_SECRET
+   # set CRON_SECRET for production scorer calls
+   # set DEMO_MODE/NEXT_PUBLIC_DEMO_MODE only if you explicitly want demo mode
    # optionally override NEXT_PUBLIC_SITE_URL
    ```
 
@@ -41,7 +44,7 @@ Premium fantasy investing surfaces for drafting stock portfolios, tracking live 
 
 4. Market data persistence
 
-   Quotes fetched from Finnhub are cached to disk at `.data/quotes.json`. The cache refreshes automatically (30s TTL) whenever `/api/quotes` is hit or whenever UI components request fresh data.
+   Quotes fetched from Finnhub are cached in the `Quote` table. The cache refreshes automatically (30s TTL) whenever `/api/quotes` is hit or whenever UI components request fresh data.
 
 5. Database schema & sample data
 
@@ -60,16 +63,52 @@ npm run dev
 
 The script binds to `http://127.0.0.1:3000` for compatibility with restrictive environments. Update `package.json` if you prefer a different host/port.
 
-API routes default to an authenticated “demo” user. Override it by sending `x-user-email` or `x-user-id` headers (or by setting `DEV_USER_EMAIL` / `DEV_USER_ID` in `.env.local`)—handy while exercising the endpoints with different seeded identities.
+API routes require an authenticated NextAuth session by default. Demo mode is opt-in and disabled automatically in production even if demo flags are set.
 
 ### Quality gates
 
 ```bash
 npm run lint
+npm run typecheck
 npm run build
 ```
 
 `npm run build` produces the optimized Next.js output in `.next/`. Serve it locally with `npm start` after running `npm run build`.
+
+### Scoring job
+
+Run the server-side scoring pipeline manually:
+
+```bash
+curl -X POST http://localhost:3000/api/cron/score
+```
+
+In production, protect this endpoint with `CRON_SECRET`:
+
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $CRON_SECRET" \
+  https://your-host/api/cron/score
+```
+
+Schedule this endpoint from your platform cron/job runner (for example every 5-15 minutes during market hours).
+
+### Tests
+
+Unit tests:
+
+```bash
+npm run test:unit
+```
+
+Playwright E2E tests:
+
+```bash
+npx playwright install
+npx prisma migrate deploy
+npx prisma db seed
+npm run test:e2e
+```
 
 ### Deployment checklist
 
@@ -77,4 +116,4 @@ npm run build
 - Provide `FINNHUB_API_KEY` (or equivalent data source) in the production environment.
 - Configure the deployment hostname in `metadataBase` (see `app/layout.tsx`) if different from the default placeholder.
 - When sharing archives or preparing uploads, zip only the source tree (app/, components/, lib/, public/, config files). Keep `.next/`, `node_modules/`, `.DS_Store`, and any `__MACOSX` folders local so you don't leak build artifacts or OS cruft.
-- Persisted market data lives under `.data/`; the folder is safe to delete locally if you want to clear the cache, but never include it when distributing the project.
+- Persisted market data lives in your database (`Quote` rows). Rotate API secrets and run migrations before deploys.

@@ -26,7 +26,8 @@ export async function getTeamsByLeague(leagueId: string) {
     },
     orderBy: [
       { wins: 'desc' },
-      { pointsFor: 'desc' }
+      { pointsFor: 'desc' },
+      { id: 'asc' }
     ]
   });
 }
@@ -36,6 +37,7 @@ export async function createTeam(data: {
   leagueId: string;
   ownerId: string;
   logo?: string;
+  draftBudgetRemaining?: number;
 }) {
   return prisma.team.create({
     data: {
@@ -48,7 +50,8 @@ export async function createTeam(data: {
       ties: 0,
       pointsFor: 0,
       pointsAgainst: 0,
-      streak: 0
+      streak: 0,
+      draftBudgetRemaining: data.draftBudgetRemaining ?? 100000,
     }
   });
 }

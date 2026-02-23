@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 const STORAGE_KEY = "fs-guest-username";
 
@@ -11,16 +11,10 @@ export type GuestIdentity = {
 };
 
 export function useGuestIdentity(): GuestIdentity {
-  const [username, setState] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    // Use rAF to avoid synchronous setState in the effect body.
-    window.requestAnimationFrame(() => {
-      setState(stored ?? null);
-    });
-  }, []);
+  const [username, setState] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem(STORAGE_KEY);
+  });
 
   const actions = useMemo<GuestIdentity>(
     () => ({

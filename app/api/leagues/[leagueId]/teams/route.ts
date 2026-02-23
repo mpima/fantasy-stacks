@@ -1,25 +1,22 @@
 import { NextResponse } from 'next/server';
-import { getTeamsByLeague, createTeam, getLeagueById } from '@/lib/db';
-import { requireRequestUser } from '@/lib/current-user';
+import { getTeamsByLeague, createTeam } from '@/lib/db';
+import { assertLeagueAccess, getRequiredUser } from '@/lib/authz';
+import { HttpError, isHttpError } from '@/lib/http-error';
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ leagueId: string }> }
 ) {
   try {
+    const user = await getRequiredUser(request);
     const { leagueId } = await params;
-    // Verify league exists
-    const league = await getLeagueById(leagueId);
-    if (!league) {
-      return NextResponse.json(
-        { error: 'League not found' },
-        { status: 404 }
-      );
-    }
-
+    await assertLeagueAccess(user.id, leagueId);
     const teams = await getTeamsByLeague(leagueId);
     return NextResponse.json(teams);
   } catch (error) {
+    if (isHttpError(error)) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Error fetching league teams:', error);
     return NextResponse.json(
       { error: 'Failed to fetch league teams' },
@@ -34,23 +31,24 @@ export async function POST(
 ) {
   try {
     const { leagueId } = await params;
-    const user = await requireRequestUser(request);
-    const league = await getLeagueById(leagueId);
-    if (!league) {
-      return NextResponse.json({ error: 'League not found' }, { status: 404 });
-    }
+    const user = await getRequiredUser(request);
+    const league = await assertLeagueAccess(user.id, leagueId);
     if (league.ownerId !== user.id) {
-      return NextResponse.json({ error: 'Only the commissioner can add teams' }, { status: 403 });
+      throw new HttpError(403, 'Only the commissioner can add teams');
     }
 
     const data = await request.json();
     const team = await createTeam({
       ...data,
       leagueId: leagueId,
-      ownerId: user.id
+      ownerId: user.id,
+      draftBudgetRemaining: league.draftBudget
     });
     return NextResponse.json(team, { status: 201 });
   } catch (error) {
+    if (isHttpError(error)) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Error creating team:', error);
     return NextResponse.json(
       { error: 'Failed to create team' },
