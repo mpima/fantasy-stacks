@@ -1,55 +1,66 @@
-import { prisma } from '@/lib/db';
-import { isDemoMode } from '@/lib/demo';
+import { getServerSession } from "next-auth";
+import type { User } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { isDemoMode } from "@/lib/demo";
+import { authOptions } from "@/lib/auth";
 
-export async function resolveRequestUser(request?: Request) {
-  const headers = request?.headers;
+const DEFAULT_DEMO_EMAIL = "demo@fantasystacks.local";
 
-  try {
-    // Demo mode: prefer explicit user headers/env; otherwise fall back to first user or create a local demo commissioner.
-    const userId = headers?.get('x-user-id') ?? process.env.DEV_USER_ID ?? undefined;
-    if (userId) {
-      const user = await prisma.user.findUnique({ where: { id: userId } });
-      if (user) {
-        return user;
-      }
-    }
+export class AuthError extends Error {
+  readonly status = 401;
 
-    const email = headers?.get('x-user-email') ?? process.env.DEV_USER_EMAIL ?? undefined;
-    if (email) {
-      const user = await prisma.user.findUnique({ where: { email } });
-      if (user) {
-        return user;
-      }
-    }
-
-    const existing = await prisma.user.findFirst();
-    if (existing) {
-      return existing;
-    }
-
-    if (!isDemoMode) {
-      throw new Error('No users exist and demo mode is disabled. Add auth or enable demo mode.');
-    }
-
-    const fallbackEmail = process.env.DEV_USER_EMAIL ?? 'demo@fantasystacks.local';
-    return prisma.user.create({
-      data: {
-        name: 'Demo Commissioner',
-        email: fallbackEmail,
-        emailVerified: new Date(),
-      },
-    });
-  } catch {
-    // Bubble a helpful message upward; most common cause is a DB connectivity/permissions issue.
-    throw new Error('Unable to read users from the database. Confirm DATABASE_URL credentials and that migrations/seeds have run.');
+  constructor(message = "Not authenticated") {
+    super(message);
+    this.name = "AuthError";
   }
+}
+
+export function isAuthError(error: unknown): error is AuthError {
+  return error instanceof AuthError;
+}
+
+async function resolveDemoUser() {
+  const email = (process.env.DEMO_USER_EMAIL ?? DEFAULT_DEMO_EMAIL).toLowerCase();
+  const existing = await prisma.user.findUnique({ where: { email } });
+
+  if (existing) {
+    return existing;
+  }
+
+  return prisma.user.create({
+    data: {
+      name: "Demo Commissioner",
+      email,
+      emailVerified: new Date(),
+    },
+  });
+}
+
+export async function resolveRequestUser(_request?: Request): Promise<User | null> {
+  void _request;
+  const session = await getServerSession(authOptions);
+  const sessionEmail = session?.user?.email?.toLowerCase();
+
+  if (sessionEmail) {
+    const sessionUser = await prisma.user.findUnique({ where: { email: sessionEmail } });
+    if (sessionUser) {
+      return sessionUser;
+    }
+  }
+
+  if (isDemoMode) {
+    return resolveDemoUser();
+  }
+
+  return null;
 }
 
 export async function requireRequestUser(request?: Request) {
   const user = await resolveRequestUser(request);
   if (!user) {
-    throw new Error('No users exist in the database. Seed the DB or create a user first.');
+    throw new AuthError();
   }
+
   return user;
 }
 

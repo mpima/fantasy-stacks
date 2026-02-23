@@ -1,24 +1,67 @@
-import { redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSection } from "@/components/ui/page-section";
 import { DraftRoom } from "@/components/draft/draft-room";
-import { getLeagueDashboardSafe, ensureDemoLeague } from "@/lib/db/leagues";
+import { getLeagueDashboardSafe } from "@/lib/db/leagues";
 import { prisma } from "@/lib/db/client";
-import { requireRequestUser, isDemoMode } from "@/lib/current-user";
+import { requireRequestUser, isAuthError } from "@/lib/current-user";
+import { fetchQuotes } from "@/lib/finnhub";
+import { assertLeagueAccess } from "@/lib/authz";
+import { isHttpError } from "@/lib/http-error";
 
 type DraftPageProps = {
-  params: {
+  params: Promise<{
     leagueId: string;
-  };
+  }>;
 };
 
+type RankedAsset = {
+  symbol: string;
+  name: string;
+  price: number;
+  percentChange: number;
+  rank: number;
+};
+
+async function loadRankedAssets(limit = 120): Promise<RankedAsset[]> {
+  const assets = await prisma.asset.findMany({
+    where: { isActive: true },
+    orderBy: { symbol: "asc" },
+    take: limit,
+    select: { symbol: true, name: true },
+  });
+
+  const symbols = assets.map((asset) => asset.symbol);
+  const quotes = await fetchQuotes(symbols);
+
+  const ranked = assets
+    .map((asset) => {
+      const quote = quotes[asset.symbol];
+      const price = quote?.price ?? 0;
+      const percentChange = quote?.percentChange ?? 0;
+      return { ...asset, price, percentChange };
+    })
+    .sort((a, b) => {
+      if (b.percentChange !== a.percentChange) return b.percentChange - a.percentChange;
+      return b.price - a.price;
+    })
+    .map((asset, index) => ({ ...asset, rank: index + 1 }));
+
+  return ranked;
+}
+
 export default async function DraftPage({ params }: DraftPageProps) {
+  const { leagueId } = await params;
   let user: Awaited<ReturnType<typeof requireRequestUser>>;
   try {
     user = await requireRequestUser();
-  } catch {
+  } catch (error) {
+    if (isAuthError(error)) {
+      redirect(`/login?callbackUrl=${encodeURIComponent(`/leagues/${leagueId}/draft`)}`);
+    }
+
     return (
       <div className="page-container page-stack">
         <PageHeader
@@ -36,15 +79,7 @@ export default async function DraftPage({ params }: DraftPageProps) {
       </div>
     );
   }
-  const { leagueId } = params;
   const { league, error } = await getLeagueDashboardSafe(leagueId);
-
-  if (!league && isDemoMode) {
-    const demo = await ensureDemoLeague(user.id);
-    if (demo) {
-      redirect(`/leagues/${demo.id}/draft`);
-    }
-  }
 
   if (error === "db_unavailable") {
     return (
@@ -65,31 +100,25 @@ export default async function DraftPage({ params }: DraftPageProps) {
     );
   }
 
-  if (!league) {
-    return (
-      <div className="page-container page-stack">
-        <PageHeader
-          title="Draft room unavailable"
-          subtitle={`We couldn’t find a league with ID “${leagueId}”. Jump into a demo league or create a new one.`}
-          actions={
-            <div className="flex gap-3">
-              <Button intent="secondary" href="/leagues/new">
-                Create new league
-              </Button>
-              <Button href="/leagues/demo">Open demo league</Button>
-            </div>
-          }
-        />
-      </div>
-    );
+  try {
+    await assertLeagueAccess(user.id, leagueId);
+  } catch (error) {
+    if (isHttpError(error)) {
+      if (error.status === 403) {
+        forbidden();
+      }
+      if (error.status === 404) {
+        notFound();
+      }
+    }
+    throw error;
   }
 
-  const assets = await prisma.asset.findMany({
-    where: { isActive: true },
-    orderBy: { symbol: "asc" },
-    take: 8,
-    select: { symbol: true, name: true },
-  });
+  if (!league) {
+    notFound();
+  }
+
+  const assets = await loadRankedAssets(120);
 
   return (
     <div className="page-container page-stack">

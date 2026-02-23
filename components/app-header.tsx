@@ -4,7 +4,6 @@ import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { DemoIdentity } from "@/components/demo-identity";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/ui/container";
 import { cn } from "@/lib/utils";
@@ -52,7 +51,7 @@ export function AppHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-3">
-          <DemoIdentity className="hidden sm:inline-flex" />
+          {/* <DemoIdentity className="hidden sm:inline-flex" /> */}
           <Button intent="outline" size="sm" href="/leagues" subtle={false}>
             View demo league
           </Button>
@@ -95,7 +94,7 @@ export function AppHeader() {
               );
             })}
             <div className="flex flex-wrap gap-2 pt-2">
-              <DemoIdentity className="w-full justify-center text-center" />
+              {/* <DemoIdentity className="w-full justify-center text-center" /> */}
               <Button block intent="secondary" href="/how-it-works" size="md" onClick={() => setIsMobileMenuOpen(false)}>
                 How it works
               </Button>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getHoldingsByTeam, createHolding, updateHolding } from '@/lib/db';
-import { requireRequestUser } from '@/lib/current-user';
+import { assertTeamAccess, getRequiredUser } from '@/lib/authz';
+import { HttpError, isHttpError } from '@/lib/http-error';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -14,9 +15,14 @@ export async function GET(request: Request) {
   }
 
   try {
+    const user = await getRequiredUser(request);
+    await assertTeamAccess(user.id, teamId);
     const holdings = await getHoldingsByTeam(teamId);
     return NextResponse.json(holdings);
   } catch (error) {
+    if (isHttpError(error)) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Error fetching holdings:', error);
     return NextResponse.json(
       { error: 'Failed to fetch holdings' },
@@ -27,11 +33,23 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await requireRequestUser(request);
+    const user = await getRequiredUser(request);
     const data = await request.json();
+    if (!data?.teamId) {
+      throw new HttpError(400, 'teamId is required');
+    }
+
+    const team = await assertTeamAccess(user.id, data.teamId);
+    if (team.ownerId !== user.id && team.league.ownerId !== user.id) {
+      throw new HttpError(403, 'Forbidden');
+    }
+
     const holding = await createHolding(data);
     return NextResponse.json(holding, { status: 201 });
   } catch (error) {
+    if (isHttpError(error)) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Error creating holding:', error);
     return NextResponse.json(
       { error: 'Failed to create holding' },
@@ -42,12 +60,24 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    await requireRequestUser(request);
+    const user = await getRequiredUser(request);
     const data = await request.json();
     const { teamId, assetId, ...updateData } = data;
+    if (!teamId || !assetId) {
+      throw new HttpError(400, 'teamId and assetId are required');
+    }
+
+    const team = await assertTeamAccess(user.id, teamId);
+    if (team.ownerId !== user.id && team.league.ownerId !== user.id) {
+      throw new HttpError(403, 'Forbidden');
+    }
+
     const holding = await updateHolding(teamId, assetId, updateData);
     return NextResponse.json(holding);
   } catch (error) {
+    if (isHttpError(error)) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Error updating holding:', error);
     return NextResponse.json(
       { error: 'Failed to update holding' },

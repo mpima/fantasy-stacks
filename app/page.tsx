@@ -4,7 +4,6 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PageSection } from "@/components/ui/page-section";
 import { MarketTicker } from "@/components/dashboard/market-ticker";
-import { QuickStartForm } from "@/components/quick-start-form";
 import { prisma } from "@/lib/db/client";
 
 export default async function Home() {
@@ -14,7 +13,6 @@ export default async function Home() {
     <div className="page-container page-stack">
       <HeroSection tickerSymbols={tickerSymbols} />
       {matchup ? <LiveShowcase matchup={matchup} /> : null}
-      <QuickStart />
     </div>
   );
 }
@@ -139,43 +137,5 @@ function ScoreTile({ name, score, projected }: { name: string; score?: number | 
         <p className="text-4xl font-semibold text-foreground">{typeof score === "number" ? score.toFixed(1) : "—"}</p>
       </div>
     </div>
-  );
-}
-
-function QuickStart() {
-  return (
-    <PageSection
-      eyebrow="Quick start"
-      title="Claim a guest username and explore"
-      description="FantasyStacks keeps things effortless. Save a username to sync leagues on this device—upgrade to a full account whenever you're ready."
-      actions={<Button size="md" className="px-6" intent="secondary" href="/leagues">Go to my leagues</Button>}
-    >
-      <Card className="grid gap-8 p-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-        <div className="space-y-5">
-          <h3 className="text-xl font-semibold text-foreground">Guest access</h3>
-          <p className="text-sm text-muted-foreground">
-            Choose a username to join leagues instantly. We&rsquo;ll save it locally so your standings and rosters stay in sync.
-          </p>
-          <QuickStartForm />
-        </div>
-        <div className="space-y-4 rounded-3xl border border-soft bg-surface-soft p-6 text-sm text-muted-foreground">
-          <h4 className="text-base font-semibold text-foreground">What happens next?</h4>
-          <ul className="space-y-3">
-            <li className="flex items-start gap-3">
-              <span className="mt-1 h-1.5 w-1.5 rounded-full bg-accent" />
-              Join live demo leagues instantly—no commitments.
-            </li>
-            <li className="flex items-start gap-3">
-              <span className="mt-1 h-1.5 w-1.5 rounded-full bg-accent" />
-              Upgrade to a full profile whenever you&rsquo;re ready to invite friends.
-            </li>
-            <li className="flex items-start gap-3">
-              <span className="mt-1 h-1.5 w-1.5 rounded-full bg-accent" />
-              We store guest access in your browser only—no spam, no surprises.
-            </li>
-          </ul>
-        </div>
-      </Card>
-    </PageSection>
   );
 }

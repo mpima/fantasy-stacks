@@ -22,8 +22,7 @@ export default function PrivacyPage() {
               by clearing site data.
             </li>
             <li>
-              <strong className="text-foreground">Market quotes</strong> cache to a local `.data/quotes.json` file to reduce API calls.
-              Delete the file to reset cached prices.
+              <strong className="text-foreground">Market quotes</strong> cache to your configured database (`Quote` rows) to reduce API calls.
             </li>
             <li>
               <strong className="text-foreground">League data</strong> persists in your Postgres instance. Nothing is sent to third
@@ -40,8 +39,8 @@ export default function PrivacyPage() {
       >
         <Card className="space-y-3 p-8 text-sm text-muted-foreground">
           <p>
-            Delete `.data/quotes.json` to remove cached prices, or drop/reseed the database to wipe demo records. For hosted deployments,
-            update environment variables and rotate credentials regularly.
+            To remove cached prices, delete quote rows from your database (or drop/reseed locally). For hosted deployments, update
+            environment variables and rotate credentials regularly.
           </p>
         </Card>
       </PageSection>

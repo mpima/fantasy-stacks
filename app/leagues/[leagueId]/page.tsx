@@ -1,24 +1,31 @@
-import { redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSection } from "@/components/ui/page-section";
-import { getLeagueDashboardSafe, ensureDemoLeague } from "@/lib/db/leagues";
-import { requireRequestUser, isDemoMode } from "@/lib/current-user";
+import { getLeagueDashboardSafe } from "@/lib/db/leagues";
+import { requireRequestUser, isAuthError } from "@/lib/current-user";
+import { assertLeagueAccess } from "@/lib/authz";
+import { isHttpError } from "@/lib/http-error";
 
 type LeaguePageProps = {
-  params: { leagueId: string };
+  params: Promise<{ leagueId: string }>;
 };
 
 type LeagueDashboardData = NonNullable<Awaited<ReturnType<typeof getLeagueDashboardSafe>>["league"]>;
 
 export default async function LeagueDetailsPage({ params }: LeaguePageProps) {
+  const { leagueId } = await params;
   let user: Awaited<ReturnType<typeof requireRequestUser>>;
   try {
     user = await requireRequestUser();
-  } catch {
+  } catch (error) {
+    if (isAuthError(error)) {
+      redirect(`/login?callbackUrl=${encodeURIComponent(`/leagues/${leagueId}`)}`);
+    }
+
     return (
       <div className="page-container page-stack">
         <PageHeader
@@ -36,15 +43,7 @@ export default async function LeagueDetailsPage({ params }: LeaguePageProps) {
       </div>
     );
   }
-  const { leagueId } = params;
   const { league, error } = await getLeagueDashboardSafe(leagueId);
-
-  if (!league && isDemoMode) {
-    const demo = await ensureDemoLeague(user.id);
-    if (demo) {
-      redirect(`/leagues/${demo.id}`);
-    }
-  }
 
   if (error === "db_unavailable") {
     return (
@@ -65,23 +64,22 @@ export default async function LeagueDetailsPage({ params }: LeaguePageProps) {
     );
   }
 
+  try {
+    await assertLeagueAccess(user.id, leagueId);
+  } catch (error) {
+    if (isHttpError(error)) {
+      if (error.status === 403) {
+        forbidden();
+      }
+      if (error.status === 404) {
+        notFound();
+      }
+    }
+    throw error;
+  }
+
   if (!league) {
-    return (
-      <div className="page-container page-stack">
-        <PageHeader
-          title="League not found"
-          subtitle={`No league exists with ID “${leagueId}”. Jump into a demo league or create a new one.`}
-          actions={
-            <div className="flex gap-3">
-              <Button intent="secondary" href="/leagues/new">
-                Create new league
-              </Button>
-              <Button href="/leagues/demo">Open demo league</Button>
-            </div>
-          }
-        />
-      </div>
-    );
+    notFound();
   }
 
   const activeMatchups = league.matchups.filter((matchup) => matchup.status !== "SCHEDULED");

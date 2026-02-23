@@ -67,6 +67,7 @@ model League {
   endDate      DateTime
   isPublic     Boolean            @default(true)
   maxTeams     Int                @default(10)
+  draftBudget  Float              @default(100000)
   status       LeagueStatus       @default(DRAFT)
   scoringNotes String?
   createdAt    DateTime           @default(now())
@@ -94,6 +95,7 @@ model Team {
   pointsFor     Float     @default(0)      @map("points_for")
   pointsAgainst Float     @default(0)      @map("points_against")
   streak        Int       @default(0)
+  draftBudgetRemaining Float    @default(100000) @map("draft_budget_remaining")
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -156,6 +158,11 @@ model Quote {
   price         Float
   change        Float
   changePercent Float    @map("change_percent")
+  high          Float?
+  low           Float?
+  open          Float?
+  previousClose Float?   @map("previous_close")
+  asOf          DateTime @map("as_of")
   source        String   @default("api")
   timestamp     DateTime @default(now())
 
@@ -165,6 +172,7 @@ model Quote {
   @@index([assetId])
   @@index([timestamp])
   @@index([assetId, timestamp])
+  @@unique([assetId, asOf])
 }
 
 model Matchup {

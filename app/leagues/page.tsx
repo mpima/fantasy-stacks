@@ -1,15 +1,27 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSection } from "@/components/ui/page-section";
 import { LeagueCard } from "@/components/ui/leagues/league-card";
-import { requireRequestUser } from "@/lib/current-user";
+import { isAuthError, requireRequestUser } from "@/lib/current-user";
 import { getLeaguesForUser, type LeaguePreview, ensureDemoLeague } from "@/lib/db/leagues";
 import { Card } from "@/components/ui/card";
 import { isDemoMode } from "@/lib/demo";
 
+export const dynamic = "force-dynamic";
+
 export default async function LeaguesPage() {
-  const user = await requireRequestUser();
+  let user: Awaited<ReturnType<typeof requireRequestUser>>;
+  try {
+    user = await requireRequestUser();
+  } catch (error) {
+    if (isAuthError(error)) {
+      redirect(`/login?callbackUrl=${encodeURIComponent("/leagues")}`);
+    }
+    throw error;
+  }
+
   let loadError: string | null = null;
   let leagues: LeaguePreview[] = [];
 

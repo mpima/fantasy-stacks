@@ -41,6 +41,7 @@ export async function createLeague(data: {
   ownerId: string;
   maxTeams?: number;
   isPublic?: boolean;
+  draftBudget?: number;
 }) {
   return prisma.league.create({
     data: {
@@ -51,6 +52,7 @@ export async function createLeague(data: {
       ownerId: data.ownerId,
       maxTeams: data.maxTeams || 10,
       isPublic: data.isPublic ?? true,
+      draftBudget: data.draftBudget ?? 100000,
       status: 'DRAFT' as const
     }
   });
@@ -65,6 +67,7 @@ export async function updateLeague(id: string, data: Partial<{
   isPublic: boolean;
   status: 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
   scoringNotes: string;
+  draftBudget: number;
 }>) {
   return prisma.league.update({
     where: { id },
@@ -137,6 +140,7 @@ export type LeagueDashboard = Prisma.LeagueGetPayload<{
       orderBy: [
         { wins: 'desc' },
         { pointsFor: 'desc' },
+        { id: 'asc' },
       ];
     };
     matchups: {
@@ -164,6 +168,7 @@ export async function getLeagueDashboard(id: string) {
         orderBy: [
           { wins: 'desc' },
           { pointsFor: 'desc' },
+          { id: 'asc' },
         ],
       },
       matchups: {
@@ -224,6 +229,7 @@ export async function ensureDemoLeague(userId?: string) {
       endDate: new Date('2025-12-31'),
       isPublic: true,
       maxTeams: 10,
+      draftBudget: 100000,
       status: 'ACTIVE',
       scoringNotes: 'Demo mode scoring',
       ownerId: owner.id,
