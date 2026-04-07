@@ -7,7 +7,7 @@ export default function NewLeaguePage() {
     <div className="page-container page-stack">
       <PageHeader
         title="Create a new league"
-        subtitle="Drop in a name, format, and commissioner details—we'll keep it stored locally until backend sync arrives."
+        subtitle="Choose a starter template or define custom settings, then continue into onboarding."
       />
       <PageSection>
         <CreateLeagueForm />

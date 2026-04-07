@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 export default function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const isDevCredentialsEnabled = process.env.NODE_ENV !== "production";
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -36,44 +37,83 @@ export default function LoginPage() {
     });
   }
 
+  function handleGoogleSignIn() {
+    setError(null);
+    startTransition(async () => {
+      await signIn("google", { callbackUrl });
+    });
+  }
+
   return (
     <div className="page-container page-stack">
       <PageHeader
         title="Sign in"
-        subtitle="Enter your email and access code to join your leagues."
+        subtitle="Continue with Google to access your leagues."
       />
-      <Card className="p-8 max-w-xl">
-        <form className="space-y-5" onSubmit={handleSubmit}>
-          <div className="space-y-2">
-            <label className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Email</label>
-            <input
-              type="email"
-              name="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="w-full rounded-2xl border border-soft bg-background-soft px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40"
-              placeholder="you@example.com"
-            />
-          </div>
-          <div className="space-y-2">
-            <label className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Access code</label>
-            <input
-              type="password"
-              name="code"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              required
-              className="w-full rounded-2xl border border-soft bg-background-soft px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40"
-              placeholder="Shared code"
-            />
-            <p className="text-xs text-muted-foreground">Ask the commissioner/admin for the shared access code.</p>
-          </div>
-          {error ? <p className="text-sm text-negative">{error}</p> : null}
-          <Button type="submit" size="lg" className="w-full justify-center" disabled={isPending}>
-            {isPending ? "Signing in…" : "Sign in"}
+      <Card className="max-w-xl p-6 sm:p-7">
+        <div className="space-y-6">
+          <Button
+            type="button"
+            size="lg"
+            className="w-full justify-center"
+            disabled={isPending}
+            onClick={handleGoogleSignIn}
+          >
+            {isPending ? "Redirecting…" : "Continue with Google"}
           </Button>
-        </form>
+
+          {isDevCredentialsEnabled ? (
+            <>
+              <div className="relative text-center text-xs text-muted-foreground">
+                <span className="bg-surface px-3">Development fallback</span>
+              </div>
+              <form className="space-y-5" onSubmit={handleSubmit}>
+                <div className="space-y-2">
+                  <label className="input-label" htmlFor="login-email">
+                    Email
+                  </label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    name="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    className="input-field"
+                    placeholder="you@example.com"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="input-label" htmlFor="login-code">
+                    Access code
+                  </label>
+                  <input
+                    id="login-code"
+                    type="password"
+                    name="code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    required
+                    className="input-field"
+                    placeholder="Shared code"
+                    aria-describedby="login-code-help"
+                  />
+                  <p id="login-code-help" className="text-xs text-muted-foreground">
+                    Non-production fallback for local testing and E2E runs.
+                  </p>
+                </div>
+                <Button type="submit" size="lg" intent="secondary" className="w-full justify-center" disabled={isPending}>
+                  {isPending ? "Signing in…" : "Sign in with access code"}
+                </Button>
+              </form>
+            </>
+          ) : null}
+          {error ? (
+            <p className="text-sm text-negative" role="alert" aria-live="polite">
+              {error}
+            </p>
+          ) : null}
+        </div>
       </Card>
     </div>
   );

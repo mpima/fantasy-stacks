@@ -7,12 +7,13 @@ export function AppFooter() {
       className="border-t"
       style={{
         borderColor: "var(--color-border-soft)",
-        backgroundColor: "var(--color-background-soft)",
+        backgroundColor: "rgba(255, 255, 255, 0.7)",
+        boxShadow: "0 -1px 0 rgba(255,255,255,0.7)",
       }}
     >
-      <Container className="flex flex-col gap-4 py-10 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <span className="font-semibold tracking-[0.3em] text-foreground">FantasyStacks · ALPHA</span>
-        <div className="flex flex-wrap gap-6">
+      <Container className="flex flex-col gap-4 py-8 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+        <span className="font-medium tracking-tight text-foreground">FantasyStacks</span>
+        <div className="flex flex-wrap gap-5">
           <Link href="/privacy" className="transition-colors hover:text-foreground">
             Privacy
           </Link>

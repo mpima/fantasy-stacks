@@ -35,4 +35,18 @@ describe("trade settlement", () => {
       })
     ).toThrowError(HttpError);
   });
+
+  it("rejects settlements when buyer cash is insufficient", () => {
+    expect(() =>
+      computeTradeSettlement({
+        quantity: 4,
+        price: 100,
+        sellerQuantity: 10,
+        buyerQuantity: 2,
+        buyerAverageCost: 80,
+        sellerBudget: 1000,
+        buyerBudget: 200,
+      })
+    ).toThrowError(HttpError);
+  });
 });

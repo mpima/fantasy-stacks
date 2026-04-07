@@ -40,12 +40,12 @@ const config: Config = {
         "page-lg": "80rem",
       },
       fontFamily: {
-        sans: ["Space Grotesk", "Inter", "system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
-        display: ["Space Grotesk", "Inter", "system-ui", "sans-serif"],
+        sans: ["Manrope", "Avenir Next", "Segoe UI", "Helvetica Neue", "sans-serif"],
+        display: ["Manrope", "Avenir Next", "sans-serif"],
       },
       boxShadow: {
-        glow: "0 40px 90px -45px rgba(34, 211, 238, 0.35)",
-        card: "0 28px 80px -60px rgba(15, 23, 42, 0.9)",
+        glow: "0 18px 44px -32px rgba(37, 99, 235, 0.32)",
+        card: "0 16px 44px -36px rgba(15, 23, 42, 0.35)",
       },
     },
   },

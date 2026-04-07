@@ -3,6 +3,9 @@ import "./globals.css";
 import { AppHeader } from "@/components/app-header";
 import { AppFooter } from "@/components/app-footer";
 import { ToastProvider } from "@/components/ui/toast";
+import { ScrollProgress } from "@/components/ui/scroll-progress";
+import { RouteTransition } from "@/components/ui/route-transition";
+import { CommandPalette } from "@/components/ui/command-palette";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://fantasystacks.app";
 
@@ -45,7 +48,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#030712",
+  themeColor: "#eef2f7",
 };
 
 export default function RootLayout({
@@ -55,12 +58,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="app-shell antialiased">
+      <body className="app-shell antialiased" suppressHydrationWarning>
         <ToastProvider>
           <div className="app-backdrop" aria-hidden="true" />
           <AppHeader />
+          <ScrollProgress />
+          <CommandPalette />
           <main className="flex-1 pb-24">
-            {children}
+            <RouteTransition>{children}</RouteTransition>
           </main>
           <AppFooter />
         </ToastProvider>

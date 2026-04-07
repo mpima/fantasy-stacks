@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth";
 import type { User } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { isDemoMode } from "@/lib/demo";
-import { authOptions } from "@/lib/auth";
+import { getAuthOptions } from "@/lib/auth";
 
 const DEFAULT_DEMO_EMAIL = "demo@fantasystacks.local";
 
@@ -38,7 +38,7 @@ async function resolveDemoUser() {
 
 export async function resolveRequestUser(_request?: Request): Promise<User | null> {
   void _request;
-  const session = await getServerSession(authOptions);
+  const session = await getServerSession(getAuthOptions());
   const sessionEmail = session?.user?.email?.toLowerCase();
 
   if (sessionEmail) {

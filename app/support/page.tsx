@@ -1,4 +1,5 @@
 import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { PageSection } from "@/components/ui/page-section";
 
@@ -7,27 +8,18 @@ export default function SupportPage() {
     <div className="page-container page-stack">
       <PageHeader
         title="Support & feedback"
-        subtitle="Get unstuck fast—self-serve guides for setup, plus a direct line for reporting issues during the alpha."
+        subtitle="Technical help and issue reporting."
+        actions={
+          <Button intent="secondary" href="/help">
+            Open help center
+          </Button>
+        }
       />
-
-      <PageSection
-        eyebrow="Setup"
-        title="Troubleshooting quick hits"
-        description="Most hiccups come from database connectivity or missing seeds. Run through these steps before reaching out."
-      >
-        <Card className="space-y-3 p-8 text-sm text-muted-foreground">
-          <ol className="space-y-2 list-decimal list-inside text-foreground/80">
-            <li>Ensure Postgres is running (see `docker compose up -d db`).</li>
-            <li>Run `npx prisma migrate dev` and `npx prisma db seed` to populate demo data.</li>
-            <li>Set `FINNHUB_API_KEY` for live quotes or let the built-in fallbacks handle pricing.</li>
-          </ol>
-        </Card>
-      </PageSection>
 
       <PageSection
         eyebrow="Contact"
         title="Still need help?"
-        description="Reach out with logs, steps to reproduce, and the environment you’re running on."
+        description="Reach out with logs, request IDs, steps to reproduce, and your environment."
       >
         <Card className="space-y-3 p-8 text-sm text-muted-foreground">
           <p>

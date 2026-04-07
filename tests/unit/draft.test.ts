@@ -44,4 +44,21 @@ describe("draft order", () => {
     expect(state.currentTeamId).toBe("team-b");
     expect(state.pickNumber).toBe(state.roundPick);
   });
+
+  it("reverses on-clock team order on odd snake rounds", () => {
+    const league = buildLeague(
+      [
+        { id: "team-a", wins: 5, pointsFor: 200 },
+        { id: "team-b", wins: 4, pointsFor: 190 },
+        { id: "team-c", wins: 3, pointsFor: 180 },
+      ],
+      3
+    );
+
+    const state = computeDraftState(league);
+    expect(state.round).toBe(2);
+    expect(state.roundPick).toBe(1);
+    expect(state.currentTeamId).toBe("team-c");
+    expect(state.overallPick).toBe(4);
+  });
 });

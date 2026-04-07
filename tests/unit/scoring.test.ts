@@ -22,4 +22,16 @@ describe("scoring computation", () => {
     expect(computeStreak(["L", "T"])).toBe(0);
     expect(computeStreak(["T", "W", "W", "W"])).toBe(3);
   });
+
+  it("falls back to holding prices when quote map is empty", () => {
+    const value = computePortfolioValue(
+      [
+        { symbol: "NVDA", quantity: 1.5, fallbackPrice: 300 },
+        { symbol: "TSLA", quantity: 2, fallbackPrice: 200 },
+      ],
+      {}
+    );
+
+    expect(value).toBe(1.5 * 300 + 2 * 200);
+  });
 });

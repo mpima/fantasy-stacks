@@ -10,6 +10,8 @@ export type ToastOptions = {
   description?: string;
   tone?: ToastTone;
   durationMs?: number;
+  actionLabel?: string;
+  onAction?: () => void;
 };
 
 type ToastState = ToastOptions & { id: string; createdAt: number };
@@ -43,6 +45,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         title: options.title,
         description: options.description,
         durationMs: duration,
+        actionLabel: options.actionLabel,
+        onAction: options.onAction,
       };
       setToasts((prev) => [...prev, nextToast]);
       if (duration > 0) {
@@ -93,7 +97,7 @@ function ToastItem({ toast, onDismiss }: { toast: ToastState; onDismiss: (id: st
   return (
     <div
       className={cn(
-        "pointer-events-auto w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl border bg-surface-soft/95 px-4 py-3 shadow-card backdrop-blur-md transition-all",
+        "pointer-events-auto w-[320px] max-w-[calc(100vw-2rem)] rounded-xl border bg-surface px-4 py-3 shadow-card transition-all",
         toneClass
       )}
       role="status"
@@ -103,10 +107,22 @@ function ToastItem({ toast, onDismiss }: { toast: ToastState; onDismiss: (id: st
         <div className="flex-1 space-y-1">
           <p className="text-sm font-semibold leading-tight">{toast.title}</p>
           {toast.description ? <p className="text-xs text-muted-foreground">{toast.description}</p> : null}
+          {toast.actionLabel && toast.onAction ? (
+            <button
+              type="button"
+              className="mt-1 inline-flex rounded-md border border-soft px-2 py-1 text-xs text-foreground transition-colors hover:bg-surface-soft"
+              onClick={() => {
+                toast.onAction?.();
+                onDismiss(toast.id);
+              }}
+            >
+              {toast.actionLabel}
+            </button>
+          ) : null}
         </div>
         <button
           type="button"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-soft text-xs text-muted-foreground transition-colors hover:text-foreground"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-soft text-xs text-muted-foreground transition-colors hover:bg-surface-soft hover:text-foreground"
           aria-label="Dismiss notification"
           onClick={() => onDismiss(toast.id)}
         >

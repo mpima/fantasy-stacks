@@ -1,25 +1,32 @@
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/client";
+import { prisma } from '@/lib/db/client';
+import { runApiRoute } from '@/lib/api/response';
 
-export async function GET() {
-  const started = Date.now();
-  let dbOk = false;
+export async function GET(request: Request) {
+  return runApiRoute({
+    request,
+    component: 'health-route',
+    event: 'health_check',
+    handler: async () => {
+      const started = Date.now();
+      let dbOk = false;
 
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    dbOk = true;
-  } catch (error) {
-    console.error("Health check DB failure", error);
-  }
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+        dbOk = true;
+      } catch {
+        dbOk = false;
+      }
 
-  const payload = {
-    status: dbOk ? "ok" : "degraded",
-    db: dbOk ? "ok" : "error",
-    uptimeMs: process.uptime() * 1000,
-    latencyMs: Date.now() - started,
-    timestamp: new Date().toISOString(),
-  };
-
-  const status = dbOk ? 200 : 503;
-  return NextResponse.json(payload, { status });
+      return {
+        status: dbOk ? 200 : 503,
+        data: {
+          status: dbOk ? 'ok' : 'degraded',
+          db: dbOk ? 'ok' : 'error',
+          uptimeMs: process.uptime() * 1000,
+          latencyMs: Date.now() - started,
+          timestamp: new Date().toISOString(),
+        },
+      };
+    },
+  });
 }

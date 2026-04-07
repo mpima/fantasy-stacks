@@ -31,7 +31,7 @@ export function QuickStartForm() {
 
   return (
     <form className="space-y-3" onSubmit={handleSubmit} aria-live="polite">
-      <label className="text-xs font-semibold uppercase tracking-[0.3em] text-muted-foreground">Username</label>
+      <label className="input-label">Username</label>
       <input
         type="text"
         value={input}
@@ -43,7 +43,7 @@ export function QuickStartForm() {
           }
         }}
         placeholder="Enter a username"
-        className="w-full rounded-2xl border border-soft bg-background-soft px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40"
+        className="input-field"
         aria-describedby="quick-start-hint"
       />
       {error ? <p className="text-xs text-negative">{error}</p> : null}

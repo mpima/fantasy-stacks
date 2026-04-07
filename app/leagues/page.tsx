@@ -8,6 +8,7 @@ import { isAuthError, requireRequestUser } from "@/lib/current-user";
 import { getLeaguesForUser, type LeaguePreview, ensureDemoLeague } from "@/lib/db/leagues";
 import { Card } from "@/components/ui/card";
 import { isDemoMode } from "@/lib/demo";
+import { ResumeLeagueStrip } from "@/components/leagues/resume-league-strip";
 
 export const dynamic = "force-dynamic";
 
@@ -35,24 +36,37 @@ export default async function LeaguesPage() {
     loadError = error instanceof Error ? error.message : "Unable to load leagues.";
   }
 
+  const activeLeagues = leagues.filter((league) => league.status === "ACTIVE").length;
+  const totalTeams = leagues.reduce((count, league) => count + league.teams.length, 0);
+  const leaguesWithLiveMatch = leagues.filter((league) => league.matchups[0]?.status === "IN_PROGRESS").length;
+
   return (
     <div className="page-container page-stack">
       <PageHeader
         title="My Leagues"
-        subtitle="Track every head-to-head stock showdown across your fantasy portfolio."
+        subtitle="Track live matchups, standings, and draft progress across every league."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <Button size="md" className="px-6" trailingIcon={<span>＋</span>} href="/leagues/new">
+            <Button size="md" trailingIcon={<span>＋</span>} href="/leagues/new">
               Create league
             </Button>
             {leagues.length ? (
-              <Button size="md" intent="secondary" href={`/leagues/${leagues[0]!.id}`} className="px-6">
+              <Button size="md" intent="secondary" href={`/leagues/${leagues[0]!.id}`}>
                 Jump back in
               </Button>
             ) : null}
           </div>
         }
       />
+
+      <LeaguesOverview
+        leagueCount={leagues.length}
+        activeLeagues={activeLeagues}
+        totalTeams={totalTeams}
+        liveLeagues={leaguesWithLiveMatch}
+      />
+
+      <ResumeLeagueStrip leagues={leagues.map((league) => ({ id: league.id, name: league.name }))} />
 
       {loadError ? (
         <ErrorState message={loadError} />
@@ -65,32 +79,68 @@ export default async function LeaguesPage() {
   );
 }
 
+function LeaguesOverview({
+  leagueCount,
+  activeLeagues,
+  totalTeams,
+  liveLeagues,
+}: {
+  leagueCount: number;
+  activeLeagues: number;
+  totalTeams: number;
+  liveLeagues: number;
+}) {
+  const metrics = [
+    { label: "Leagues", value: leagueCount },
+    { label: "Active", value: activeLeagues },
+    { label: "Teams", value: totalTeams },
+    { label: "Live now", value: liveLeagues },
+  ];
+
+  return (
+    <Card className="p-4 sm:p-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {metrics.map((metric, index) => (
+          <div key={metric.label} className={`stagger-item rounded-lg border border-soft bg-surface-soft p-4 ${staggerDelayClass(index)}`}>
+            <p className="text-xs text-muted-foreground">{metric.label}</p>
+            <p className="mt-1 font-mono text-2xl tabular-nums text-foreground">{metric.value}</p>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 function LeagueGrid({ leagues, currentUserId }: { leagues: LeaguePreview[]; currentUserId: string }) {
   const primaryLeague = leagues[0];
   const secondaryLeagues = leagues.slice(1);
 
   return (
-    <div className="space-y-20">
+    <div className="space-y-14">
       {primaryLeague ? (
         <PageSection
           eyebrow="Pinned"
           title="Featured league"
-          description="Your most active league is front and center. Dive in to check live matchups, standings, and draft updates."
-          actions={<Link href={`/leagues/${primaryLeague.id}`} className="text-foreground">Go to league</Link>}
+          description="Your most active league is front and center for quick return access."
+          actions={<Link href={`/leagues/${primaryLeague.id}`} className="text-sm text-foreground">Go to league</Link>}
         >
-          <LeagueCard league={primaryLeague} currentUserId={currentUserId} highlight />
+          <div className={`stagger-item ${staggerDelayClass(0)}`}>
+            <LeagueCard league={primaryLeague} currentUserId={currentUserId} highlight />
+          </div>
         </PageSection>
       ) : null}
 
       {secondaryLeagues.length ? (
         <PageSection
           eyebrow="All leagues"
-          title="Keep tabs on every circuit"
-          description="Switch between your market leagues without missing a live matchup."
+          title="All leagues"
+          description="Switch between leagues without losing context."
         >
           <div className="grid gap-6 lg:grid-cols-2">
-            {secondaryLeagues.map((league) => (
-              <LeagueCard key={league.id} league={league} currentUserId={currentUserId} />
+            {secondaryLeagues.map((league, index) => (
+              <div key={league.id} className={`stagger-item ${staggerDelayClass(index + 1)}`}>
+                <LeagueCard league={league} currentUserId={currentUserId} />
+              </div>
             ))}
           </div>
         </PageSection>
@@ -104,7 +154,7 @@ function ErrorState({ message }: { message: string }) {
     <PageSection
       eyebrow="Can’t reach leagues"
       title="We hit a snag loading your data"
-      description="Make sure your database is running and seeded. You can keep working locally—the UI will fall back to demo data where possible."
+      description="Make sure your database is running and seeded. You can still continue with local demo content."
       actions={
         <Button size="md" intent="secondary" href="/how-it-works">
           View setup guide
@@ -119,27 +169,48 @@ function ErrorState({ message }: { message: string }) {
 }
 
 function EmptyState() {
+  const templates = [
+    { id: "rookie", label: "Rookie 6-team", description: "Lightweight league with smaller budget.", href: "/leagues/new?template=rookie" },
+    { id: "standard", label: "Standard 10-team", description: "Balanced format for weekly play.", href: "/leagues/new?template=standard" },
+    { id: "pro", label: "Pro 12-team", description: "Deep draft pool and tighter budget.", href: "/leagues/new?template=pro" },
+  ];
+
   return (
     <PageSection
       eyebrow="No leagues yet"
-      title="Launch your first market league"
-      description="Create a private league for your crew or join a public circuit to draft alongside the community."
+      title="Launch your first league"
+      description="Start from a template or create a custom format."
       actions={
         <div className="flex flex-wrap items-center gap-3">
-          <Button size="md" className="px-6" trailingIcon={<span>＋</span>} href="/leagues/new">
+          <Button size="md" trailingIcon={<span>＋</span>} href="/leagues/new">
             Create league
           </Button>
-          <Button size="md" intent="secondary" className="px-6" href="/leagues/demo">
+          <Button size="md" intent="secondary" href="/leagues/demo">
             Explore demo league
           </Button>
         </div>
       }
     >
-      <div className="surface-card px-8 py-12 text-center text-muted">
-        <p className="text-sm text-muted" style={{ color: "var(--color-muted-soft)" }}>
-          No leagues on the board yet. Tap create to spin up a new season and invite collaborators.
+      <Card className="px-8 py-10 text-center text-muted-foreground">
+        <p className="text-sm">
+          No leagues yet. Create one to generate teams, standings, and your first draft board.
         </p>
+      </Card>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {templates.map((template, index) => (
+          <Card key={template.id} className={`stagger-item space-y-2 p-4 ${staggerDelayClass(index)}`}>
+            <p className="text-sm font-semibold text-foreground">{template.label}</p>
+            <p className="text-xs text-muted-foreground">{template.description}</p>
+            <Button href={template.href} intent="secondary" size="sm">
+              Use template
+            </Button>
+          </Card>
+        ))}
       </div>
     </PageSection>
   );
+}
+
+function staggerDelayClass(index: number) {
+  return `stagger-delay-${Math.min(index, 7)}`;
 }

@@ -1,177 +1,258 @@
-import { NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
-import { assertLeagueAccess, assertTeamInLeague, getRequiredUser } from "@/lib/authz";
-import { prisma } from "@/lib/db/client";
-import { getLeagueDashboard } from "@/lib/db/leagues";
-import { fetchQuote } from "@/lib/finnhub";
-import { HttpError, isHttpError } from "@/lib/http-error";
+import { Prisma } from '@prisma/client';
+import { assertLeagueAccess, assertTeamInLeague, getRequiredUser } from '@/lib/authz';
+import { getAssetBySymbol } from '@/lib/db/assets';
+import { appendLedgerEntries, buildDraftLedgerEntry } from '@/lib/db/ledger';
+import { getLeagueDashboard } from '@/lib/db/leagues';
+import { runSerializableTransaction } from '@/lib/db/transaction-retry';
+import { fetchQuote } from '@/lib/finnhub';
+import { HttpError } from '@/lib/http-error';
+import { withIdempotency } from '@/lib/api/idempotency';
+import { readJsonBody, runApiRoute } from '@/lib/api/response';
 
-export async function POST(request: Request, { params }: { params: Promise<{ leagueId: string }> }) {
-  try {
-    const user = await getRequiredUser(request);
-    const { leagueId } = await params;
-    const body = (await request.json().catch(() => ({}))) as { teamId?: string; symbol?: string };
-    const symbol = body.symbol?.toUpperCase().trim();
-    const teamId = body.teamId;
+type DraftRouteParams = { params: Promise<{ leagueId: string }> };
 
-    if (!symbol || !teamId) {
-      return NextResponse.json({ ok: false, code: "invalid_request", message: "teamId and symbol are required." }, { status: 400 });
-    }
+type DraftPickBody = {
+  teamId?: string;
+  symbol?: string;
+};
 
-    const leagueAccess = await assertLeagueAccess(user.id, leagueId);
-    const requestedTeam = await assertTeamInLeague(teamId, leagueId);
-    if (requestedTeam.ownerId !== user.id && leagueAccess.ownerId !== user.id) {
-      throw new HttpError(403, "Forbidden");
-    }
+export async function POST(request: Request, { params }: DraftRouteParams) {
+  return runApiRoute({
+    request,
+    component: 'draft-pick-route',
+    event: 'submit_pick',
+    handler: async (context) => {
+      const user = await getRequiredUser(request);
+      const { leagueId } = await params;
+      const body = await readJsonBody<DraftPickBody>(request);
+      const symbol = body.symbol?.toUpperCase().trim();
+      const teamId = body.teamId?.trim();
 
-    const quote = await fetchQuote(symbol);
-    const price = quote?.price ?? null;
-
-    if (!price || price <= 0) {
-      return NextResponse.json({ ok: false, code: "price_unavailable", message: "Price unavailable for this symbol." }, { status: 400 });
-    }
-
-    await prisma.$transaction(async (tx) => {
-      const leagueState = await tx.league.findUnique({
-        where: { id: leagueId },
-        select: {
-          teams: {
-            select: {
-              id: true,
-              ownerId: true,
-              wins: true,
-              pointsFor: true,
-              draftBudgetRemaining: true,
-            },
-          },
-          draftPicks: {
-            select: {
-              id: true,
-            },
-          },
-        },
-      });
-
-      if (!leagueState) {
-        throw new HttpError(404, "League not found");
+      if (!symbol || !teamId) {
+        throw new HttpError(400, 'teamId and symbol are required.', { code: 'invalid_request' });
       }
 
-      const orderedTeams = [...leagueState.teams].sort((a, b) => {
-        if (b.wins !== a.wins) {
-          return b.wins - a.wins;
-        }
-        if (b.pointsFor !== a.pointsFor) {
-          return b.pointsFor - a.pointsFor;
-        }
-        return a.id.localeCompare(b.id);
-      });
-
-      if (!orderedTeams.length) {
-        throw new HttpError(400, "No teams available for drafting.");
+      const leagueAccess = await assertLeagueAccess(user.id, leagueId);
+      const requestedTeam = await assertTeamInLeague(teamId, leagueId);
+      if (requestedTeam.ownerId !== user.id && leagueAccess.ownerId !== user.id) {
+        throw new HttpError(403, 'Forbidden', { code: 'forbidden' });
       }
 
-      const pickCount = leagueState.draftPicks.length;
-      const roundIndex = Math.floor(pickCount / orderedTeams.length);
-      const roundPick = (pickCount % orderedTeams.length) + 1;
-      const teamIndex = roundIndex % 2 === 0 ? roundPick - 1 : orderedTeams.length - roundPick;
-      const onClockTeam = orderedTeams[teamIndex];
-
-      if (!onClockTeam) {
-        throw new HttpError(400, "No team is currently on the clock.");
-      }
-
-      if (onClockTeam.id !== teamId) {
-        throw new HttpError(409, "Stale draft state: this team is no longer on the clock.");
-      }
-
-      if ((onClockTeam.draftBudgetRemaining ?? 0) < price) {
-        throw new HttpError(400, "Insufficient budget for this pick.");
-      }
-
-      const round = roundIndex + 1;
-      const overall = pickCount + 1;
-
-      const asset = await tx.asset.upsert({
-        where: { symbol },
-        update: { isActive: true },
-        create: { symbol, name: symbol, exchange: "DEMO", currency: "USD", type: "STOCK" },
-      });
-
-      const existingHolding = await tx.holding.findUnique({
-        where: {
-          teamId_assetId: {
-            teamId: onClockTeam.id,
-            assetId: asset.id,
-          },
-        },
-      });
-
-      if (existingHolding) {
-        const newQuantity = existingHolding.quantity + 1;
-        const newAverageCost = (existingHolding.averageCost * existingHolding.quantity + price) / newQuantity;
-        await tx.holding.update({
-          where: { id: existingHolding.id },
-          data: {
-            quantity: newQuantity,
-            averageCost: newAverageCost,
-            lastPrice: price,
-            lastUpdated: new Date(),
-          },
-        });
-      } else {
-        await tx.holding.create({
-          data: {
-            teamId: onClockTeam.id,
-            assetId: asset.id,
-            quantity: 1,
-            averageCost: price,
-            lastPrice: price,
-            lastUpdated: new Date(),
-          },
+      const requestedAsset = await getAssetBySymbol(symbol);
+      if (!requestedAsset || !requestedAsset.isActive) {
+        throw new HttpError(404, 'Asset is not available on the draft board.', {
+          code: 'asset_not_draftable',
         });
       }
 
-      await tx.team.update({
-        where: { id: onClockTeam.id },
-        data: { draftBudgetRemaining: { decrement: price } },
+      const quote = await fetchQuote(requestedAsset.symbol);
+      const price = quote?.price ?? null;
+      if (!price || price <= 0) {
+        throw new HttpError(400, 'Price unavailable for this symbol.', { code: 'price_unavailable' });
+      }
+
+      const result = await withIdempotency({
+        request,
+        context,
+        component: 'draft-pick-route',
+        userId: user.id,
+        route: context.path,
+        body,
+        execute: async () => {
+          try {
+            await runSerializableTransaction(
+              async (tx) => {
+                const leagueState = await tx.league.findUnique({
+                  where: { id: leagueId },
+                  select: {
+                    teams: {
+                      select: {
+                        id: true,
+                        ownerId: true,
+                        wins: true,
+                        pointsFor: true,
+                        draftBudgetRemaining: true,
+                      },
+                    },
+                    draftPicks: {
+                      select: {
+                        id: true,
+                      },
+                    },
+                  },
+                });
+
+                if (!leagueState) {
+                  throw new HttpError(404, 'League not found', { code: 'not_found' });
+                }
+
+                const orderedTeams = [...leagueState.teams].sort((a, b) => {
+                  if (b.wins !== a.wins) return b.wins - a.wins;
+                  if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
+                  return a.id.localeCompare(b.id);
+                });
+
+                if (!orderedTeams.length) {
+                  throw new HttpError(400, 'No teams available for drafting.', { code: 'invalid_request' });
+                }
+
+                const pickCount = leagueState.draftPicks.length;
+                const roundIndex = Math.floor(pickCount / orderedTeams.length);
+                const roundPick = (pickCount % orderedTeams.length) + 1;
+                const teamIndex = roundIndex % 2 === 0 ? roundPick - 1 : orderedTeams.length - roundPick;
+                const onClockTeam = orderedTeams[teamIndex];
+
+                if (!onClockTeam) {
+                  throw new HttpError(400, 'No team is currently on the clock.', { code: 'invalid_request' });
+                }
+
+                if (onClockTeam.id !== teamId) {
+                  throw new HttpError(409, 'Stale draft state: this team is no longer on the clock.', {
+                    code: 'not_on_clock',
+                    headers: { 'Retry-After': '0' },
+                  });
+                }
+
+                if ((onClockTeam.draftBudgetRemaining ?? 0) < price) {
+                  throw new HttpError(400, 'Insufficient budget for this pick.', { code: 'insufficient_budget' });
+                }
+
+                const round = roundIndex + 1;
+                const overall = pickCount + 1;
+
+                const asset = await tx.asset.findUnique({
+                  where: { id: requestedAsset.id },
+                  select: {
+                    id: true,
+                    isActive: true,
+                  },
+                });
+                if (!asset || !asset.isActive) {
+                  throw new HttpError(409, 'Draft board changed: this asset is no longer available.', {
+                    code: 'asset_not_draftable',
+                    headers: { 'Retry-After': '0' },
+                  });
+                }
+
+                const existingHolding = await tx.holding.findUnique({
+                  where: {
+                    teamId_assetId: {
+                      teamId: onClockTeam.id,
+                      assetId: asset.id,
+                    },
+                  },
+                });
+                const pickedAt = new Date();
+
+                if (existingHolding) {
+                  const newQuantity = existingHolding.quantity + 1;
+                  const newAverageCost = (existingHolding.averageCost * existingHolding.quantity + price) / newQuantity;
+                  await tx.holding.update({
+                    where: { id: existingHolding.id },
+                    data: {
+                      quantity: newQuantity,
+                      averageCost: newAverageCost,
+                      lastPrice: price,
+                      lastUpdated: pickedAt,
+                      version: {
+                        increment: 1,
+                      },
+                    },
+                  });
+                } else {
+                  await tx.holding.create({
+                    data: {
+                      teamId: onClockTeam.id,
+                      assetId: asset.id,
+                      quantity: 1,
+                      averageCost: price,
+                      lastPrice: price,
+                      lastUpdated: pickedAt,
+                    },
+                  });
+                }
+
+                await tx.team.update({
+                  where: { id: onClockTeam.id },
+                  data: {
+                    draftBudgetRemaining: { decrement: price },
+                    version: {
+                      increment: 1,
+                    },
+                  },
+                });
+
+                const draftPick = await tx.draftPick.create({
+                  data: {
+                    leagueId,
+                    teamId: onClockTeam.id,
+                    assetId: asset.id,
+                    round,
+                    pick: roundPick,
+                    overall,
+                    madeAt: pickedAt,
+                  },
+                });
+
+                await appendLedgerEntries(tx, [
+                  buildDraftLedgerEntry({
+                    draftPickId: draftPick.id,
+                    leagueId,
+                    teamId: onClockTeam.id,
+                    assetId: asset.id,
+                    price,
+                    occurredAt: draftPick.madeAt ?? pickedAt,
+                  }),
+                ]);
+              },
+              {
+                retryMeta: {
+                  component: 'draft-pick-route',
+                  requestId: context.requestId,
+                  method: context.method,
+                  path: context.path,
+                  userId: user.id,
+                },
+              }
+            );
+          } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+              throw new HttpError(409, 'Stale draft state: another pick was already recorded.', {
+                code: 'not_on_clock',
+                headers: { 'Retry-After': '0' },
+              });
+            }
+
+            throw error;
+          }
+
+          const updated = await getLeagueDashboard(leagueId);
+          if (!updated) {
+            throw new HttpError(404, 'League not found', { code: 'not_found' });
+          }
+
+          return {
+            data: {
+              league: updated,
+            },
+            log: {
+              userId: user.id,
+              leagueId,
+              teamId,
+            },
+          };
+        },
       });
 
-      await tx.draftPick.create({
-        data: {
+      return {
+        ...result,
+        log: {
+          ...(result.log ?? {}),
+          userId: user.id,
           leagueId,
-          teamId: onClockTeam.id,
-          assetId: asset.id,
-          round,
-          pick: roundPick,
-          overall,
+          teamId,
         },
-      });
-    });
-
-    const updated = await getLeagueDashboard(leagueId);
-    return NextResponse.json({ ok: true, league: updated });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return NextResponse.json(
-        { ok: false, code: "not_on_clock", message: "Stale draft state: another pick was already recorded." },
-        { status: 409 }
-      );
-    }
-
-    if (isHttpError(error)) {
-      const code =
-        error.status === 401
-          ? "unauthorized"
-          : error.status === 403
-            ? "forbidden"
-            : error.status === 404
-              ? "not_found"
-              : error.status === 409
-                ? "not_on_clock"
-                : "error";
-      return NextResponse.json({ ok: false, code, message: error.message }, { status: error.status });
-    }
-    console.error("Draft pick failed", error);
-    return NextResponse.json({ ok: false, code: "server_error", message: "Unable to complete draft pick." }, { status: 500 });
-  }
+      };
+    },
+  });
 }

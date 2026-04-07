@@ -1,6 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { createLeague, login } from "./helpers";
 
+test("unauthenticated api access to /api/leagues returns 401", async ({ request }) => {
+  const response = await request.get("/api/leagues");
+  expect(response.status()).toBe(401);
+  const payload = (await response.json()) as { ok: boolean; requestId?: string };
+  expect(payload.ok).toBe(false);
+  expect(payload.requestId).toBeTruthy();
+});
+
 test("user B cannot access user A league by id", async ({ browser }) => {
   const ownerContext = await browser.newContext();
   const ownerPage = await ownerContext.newPage();
@@ -15,4 +23,7 @@ test("user B cannot access user A league by id", async ({ browser }) => {
 
   const response = await outsiderContext.request.get(`/api/leagues/${leagueId}`);
   expect(response.status()).toBe(403);
+  const payload = (await response.json()) as { ok: boolean; requestId?: string };
+  expect(payload.ok).toBe(false);
+  expect(payload.requestId).toBeTruthy();
 });

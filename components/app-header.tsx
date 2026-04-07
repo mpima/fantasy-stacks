@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 
 const navigation = [
   { href: "/", label: "Home" },
-  { href: "/leagues", label: "My Leagues" },
+  { href: "/leagues", label: "Leagues" },
+  { href: "/help", label: "Help" },
   { href: "/how-it-works", label: "How it works" },
 ];
 
@@ -20,16 +21,16 @@ export function AppHeader() {
 
   return (
     <header
-      className="sticky top-0 z-40 border-b backdrop-blur-2xl"
+      className="sticky top-0 z-40 border-b backdrop-blur-xl"
       style={{
-        backgroundColor: "var(--color-background-soft)",
+        backgroundColor: "rgba(255, 255, 255, 0.84)",
         borderColor: "var(--color-border-soft)",
+        boxShadow: "0 1px 0 rgba(255,255,255,0.72), 0 10px 22px -22px rgba(16,24,40,0.32)",
       }}
     >
-      <Container className="flex h-20 items-center gap-6">
-        <Link href="/" className="flex items-center gap-3 text-sm font-semibold tracking-[0.3em] text-foreground">
-          <span className="text-base font-semibold tracking-tight text-foreground">FantasyStacks</span>
-          <span className="pill text-[10px]">ALPHA</span>
+      <Container className="flex h-16 items-center gap-6">
+        <Link href="/" className="text-sm font-semibold tracking-tight text-foreground">
+          FantasyStacks
         </Link>
 
         <nav className="hidden items-center gap-1 text-sm text-muted-foreground md:flex">
@@ -40,8 +41,10 @@ export function AppHeader() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "rounded-full px-4 py-2 transition-colors",
-                  isActive ? "bg-surface/80 text-foreground" : "hover:text-foreground"
+                  "nav-link rounded-md px-3 py-2 transition-[color,background-color,box-shadow]",
+                  isActive
+                    ? "nav-link-active bg-surface text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.76)]"
+                    : "hover:bg-surface-soft hover:text-foreground"
                 )}
               >
                 {item.label}
@@ -50,32 +53,39 @@ export function AppHeader() {
           })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-3">
-          {/* <DemoIdentity className="hidden sm:inline-flex" /> */}
-          <Button intent="outline" size="sm" href="/leagues" subtle={false}>
-            View demo league
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            className="hidden rounded-md border border-soft bg-surface px-2.5 py-1 text-xs text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.74)] transition-[color,background-color,border-color,transform] hover:-translate-y-px hover:border-strong hover:bg-surface-soft hover:text-foreground md:inline-flex"
+            onClick={() => window.dispatchEvent(new Event("fs:open-command-palette"))}
+            aria-label="Open command palette"
+          >
+            Ctrl K
+          </button>
+          <Button intent="secondary" size="sm" href="/leagues">
+            Open leagues
           </Button>
           <button
             type="button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-soft text-muted-foreground transition-colors hover:text-foreground md:hidden"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-soft bg-surface text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.74)] transition-[color,background-color,border-color,transform] hover:-translate-y-px hover:border-strong hover:bg-surface-soft hover:text-foreground md:hidden"
             onClick={() => setIsMobileMenuOpen((open) => !open)}
             aria-expanded={isMobileMenuOpen}
             aria-label={isMobileMenuOpen ? "Close menu" : "Open menu"}
           >
-            {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {isMobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
         </div>
       </Container>
 
       {isMobileMenuOpen ? (
         <div
-          className="md:hidden"
+          className="border-t md:hidden"
           style={{
-            backgroundColor: "rgba(3,7,18,0.92)",
             borderColor: "var(--color-border-soft)",
+            backgroundColor: "rgba(255, 255, 255, 0.94)",
           }}
         >
-          <Container className="flex flex-col gap-4 py-4">
+          <Container className="flex flex-col gap-2 py-3">
             {navigation.map((item) => {
               const isActive = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
@@ -83,36 +93,18 @@ export function AppHeader() {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "flex items-center justify-between rounded-2xl border px-4 py-3 text-sm transition-colors",
-                    isActive ? "border-accent-soft bg-surface-soft text-foreground" : "border-soft text-muted-foreground hover:text-foreground"
+                    "rounded-md px-3 py-2 text-sm transition-colors",
+                    isActive ? "bg-surface text-foreground" : "text-muted-foreground hover:bg-surface hover:text-foreground"
                   )}
                   onClick={() => setIsMobileMenuOpen(false)}
                 >
-                  <span>{item.label}</span>
-                  <ArrowIndicator />
+                  {item.label}
                 </Link>
               );
             })}
-            <div className="flex flex-wrap gap-2 pt-2">
-              {/* <DemoIdentity className="w-full justify-center text-center" /> */}
-              <Button block intent="secondary" href="/how-it-works" size="md" onClick={() => setIsMobileMenuOpen(false)}>
-                How it works
-              </Button>
-              <Button block href="/leagues" size="md" onClick={() => setIsMobileMenuOpen(false)}>
-                Open demo league
-              </Button>
-            </div>
           </Container>
         </div>
       ) : null}
     </header>
-  );
-}
-
-function ArrowIndicator() {
-  return (
-    <span aria-hidden className="text-xs text-muted-foreground">
-      ↗
-    </span>
   );
 }

@@ -71,18 +71,14 @@ function fromQuoteRow(row: {
 
 async function upsertQuote(quote: Quote) {
   const symbol = normalizeSymbol(quote.symbol);
-  const asset = await prisma.asset.upsert({
+  // Quote fetches should not expand or reactivate the draftable asset universe.
+  const asset = await prisma.asset.findUnique({
     where: { symbol },
-    update: { isActive: true },
-    create: {
-      symbol,
-      name: symbol,
-      exchange: "UNKNOWN",
-      currency: "USD",
-      type: "STOCK",
-      isActive: true,
-    },
+    select: { id: true },
   });
+  if (!asset) {
+    return;
+  }
 
   try {
     await prisma.quote.upsert({

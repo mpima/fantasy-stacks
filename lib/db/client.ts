@@ -6,8 +6,13 @@ type GlobalPrisma = {
 
 const globalForPrisma = globalThis as GlobalPrisma;
 
-const databaseUrl =
-  process.env.DATABASE_URL ?? 'postgresql://fantasy:fantasy@localhost:5432/fantasystacks?schema=public';
+const databaseUrl = process.env.DATABASE_URL;
+
+if (!databaseUrl) {
+  throw new Error(
+    'DATABASE_URL is required. Configure your Postgres connection before starting FantasyStacks.'
+  );
+}
 
 export const prisma =
   globalForPrisma.prisma ??

@@ -1,0 +1,349 @@
+FantasyStacks Code Review & Improvement
+Roadmap
+Purpose
+The following document analyzes the current state of the fantasy‑stacks application based on the provided
+project  report.  It  highlights  potential  bugs  or  mistakes,  proposes  architectural  improvements,  and
+brainstorms UI/UX enhancements informed by best‑practice research. Each recommendation is backed by
+credible references from official documentation or well‑respected design guides. When appropriate, it also
+notes  the  impact  on  users,  implementation  complexity,  risk  level,  suggested  test  coverage,  and
+rollback strategies to ensure changes can be adopted safely.
+1. Identified Issues and Bug Risks
+1.1 Concurrency and Data Integrity
+Unique‑Constraint Conflicts in Transactions – The draft pick flow and trade settlement logic use database
+transactions  to  update  holdings  and  budgets.  However ,  concurrent  transactions  may  violate  unique
+constraints when multiple users pick or settle at nearly the same time. Prisma’s documentation notes that
+transactions running under the default ReadCommitted isolation level can deadlock or conflict when two
+transactions perform deleteMany and createMany operations concurrently, leading to write conflicts
+. The recommended mitigation is to run such critical transactions at the Serializable isolation level
+and implement retry logic for P2034 errors . Without these safeguards, users could see duplicate draft
+picks, corrupted budgets, or missing holdings.
+Lack of Idempotency for Mutations – Critical endpoints (draft picks, trades, team/league creation) are
+implemented as plain POST requests. If a user retries a request due to network errors or slow responses,
+there is a risk of processing the mutation twice. REST design guides emphasise that POST is not idempotent
+by default and recommend adding  idempotency keys to prevent duplicate work. Currently the API
+returns a 409 conflict when unique constraints are violated, but a duplicate request may still alter budgets
+or picks before the error is surfaced.
+No Optimistic Locking on Entity Updates – Updates to entities like Team or League are not guarded
+by version fields. When multiple users edit the same resource, later writes can silently overwrite earlier
+changes. Implementing  optimistic locking (e.g., adding a  version column and checking it on update)
+allows the server to detect conflicting edits and return a 409 error . A guide on optimistic locking in Prisma
+explains how version numbers can detect and resolve conflicting updates.
+1
+2
+3
+4
+1
+
+1.2 Authorization and Security
+Demo Mode / Guest Identity – The report mentions a  useGuestIdentity hook that may be dead or
+underused. Unused authentication code can be a security liability if it unintentionally bypasses NextAuth’s
+session checks. All unused auth hooks should either be removed or clearly guarded behind feature flags.
+Error Handling and Exposure – Some API endpoints return raw Prisma errors. Error responses should be
+standardized  and  not  leak  internal  details  such  as  table  names  or  constraint  IDs.  The  Postman  API
+guidelines recommend returning consistent error shapes so clients can easily diagnose issues.
+1.3 Server & Cron Reliability
+Quote Fallback Masks Outages – When the app cannot fetch quotes from the upstream provider , it silently
+falls back to a generated price. This behavior can mislead users about asset values and hide market‑data
+outages. At minimum, the UI should surface a “quote unavailable” indicator and display the timestamp of
+the last real quote. Longer term, consider scheduling retries and failing loudly when quotes become stale.
+Cron Job Observability – Cron endpoints (/api/cron/score) lack structured logging and correlation
+IDs. Without request IDs, operators cannot easily trace failures or relate logs across services. Uptrace’s
+guide  on  structured  logging  notes  that  logs  should  capture  key‑value  pairs  (e.g.,  trace_id, 
+request_id,  event)  to  support  search  and  debugging.  Including  these  IDs  makes  it  easier  to
+correlate cron runs with quote fetches and scoring updates.
+1.4 Front‑End & UX Bugs
+Hydration/Rendering Complexity – Large client components (e.g., draft room and home scrollytelling)
+may rehydrate heavy UI even when no interactive state is needed. Failing to use React server components
+or splitting the UI into smaller chunks can lead to hydration errors and unnecessary JavaScript on the client.
+React  19  introduces  Actions,  useActionState,  and  useOptimistic hooks  to  simplify  async  form
+submissions and automatically handle pending states and errors. Adopting these APIs would reduce
+boilerplate state management and improve responsiveness.
+Inefficient CSS and Animations – Scrolling effects on the home page may cause performance issues on
+low‑power devices. MDN’s performance guide suggests using the  will-change property only as a last
+resort and notes that browsers can optimize elements ahead of time when  will-change: opacity, 
+transform is  applied .  Additionally,  the  newer  content-visibility: auto property  allows
+browsers to skip rendering off‑screen content and only render it when it enters the viewport; this is
+particularly useful for long scrollytelling pages.
+Incomplete Loading/Error States – Inconsistent or missing empty states, loading indicators, and error
+messages increase user confusion. Design systems like Carbon emphasize that empty states should keep
+users informed, provide constructive guidance, and include clear call‑to‑action buttons. Nielsen Norman
+Group’s form guidelines recommend structuring content logically, communicating requirements upfront,
+and providing timely support to reduce cognitive load. The current app’s pages might show blank
+sections or abrupt transitions without guidance.
+3
+5
+6
+7
+8
+9
+10
+11
+2
+
+Accessibility Gaps – Dynamic content updates (e.g., draft picks or quote refreshes) may not announce
+changes to screen‑reader users. MDN’s WAI‑ARIA guide recommends using aria-live regions to inform
+screen readers when content updates dynamically. It also stresses using native HTML elements and
+testing with real users, reserving ARIA only for complex cases.
+2. Architectural Improvement Opportunities
+Introduce Idempotency Keys for Mutations – For every API endpoint that changes state (draft
+picks,  trades,  creating  leagues/teams,  transaction  settlement),  require  clients  to  send  an
+Idempotency-Key header .  Store  these  keys  with  a  TTL  (e.g.,  24   hours)  and  return  the  same
+response for repeated requests with the same key. This prevents accidental double submissions
+when users retry due to network issues.
+User impact: Eliminates duplicate trades/picks and ensures financial transactions occur exactly once.
+Complexity: Moderate—requires a small database table and middleware to intercept requests. Must
+be enforced across all write endpoints.
+Testing: Add unit tests for idempotency (same request repeated returns identical response) and
+integration tests simulating retries.
+Rollback: Because  idempotency  logic  sits  alongside  existing  routes,  it  can  be  disabled  behind  a
+feature flag.
+Implement  Optimistic  Locking –   Add  a  version column  (integer)  to  mutable  models  (e.g.,
+League,  Team,  Holding).  Prisma  supports  reading  and  writing  version  numbers;  updates
+should include a where clause on both ID and version. When no row is updated, return a 409 error
+so clients can refresh state or merge changes. The optimistic locking article illustrates how version
+numbers detect and resolve conflicting updates.
+User impact: Prevents silent overwrites; users are prompted to reload stale data.
+Complexity: Moderate—schema migrations and updates to update queries. Requires client handling
+of 409 errors.
+Testing: Write unit tests simulating concurrent edits and ensure only one succeeds. Add E2E tests
+where two users attempt to edit the same league simultaneously.
+Rollback: Add the version field but do not enforce checks until the client is updated; feature flagging
+can allow gradual rollout.
+Higher  Transaction  Isolation  and  Retry  Logic –   Wrap  critical  operations  (draft  picks,  trade
+settlement) in transactions with  isolationLevel: Serializable and implement a retry loop
+for P2034 errors as recommended by Prisma. This ensures concurrent transactions behave as
+if they were processed serially.
+User impact: Reduces race conditions that could lead to duplicate picks or budget inconsistencies.
+Complexity: Low to moderate—modifying the transaction wrapper and adding a retry mechanism.
+12
+13
+1. 
+3
+2. 
+3. 
+4. 
+5. 
+6. 
+4
+7. 
+8. 
+9. 
+10. 
+11. 
+1
+12. 
+13. 
+3
+
+Testing: Write unit tests to simulate concurrent picks/trades using transactions with and without
+retries.
+Rollback: Can be switched back to default isolation level if issues arise.
+Layered Domain Services – Extract business logic from API route handlers into dedicated service
+modules. For example, instead of having route handlers call prisma directly, create functions like
+createDraftPick(), settleTrade(), and scoreMatchups(). This promotes testability and
+separation of concerns. Service functions can also centralize logging and metrics.
+User impact: Improved reliability and maintainability; easier to audit business rules.
+Complexity: Medium—requires refactoring but minimal functional changes.
+Testing: Add unit tests for each service function independent of HTTP context.
+Rollback: Refactor behind a feature branch; revert if needed.
+Structured  Logging  and  Correlation  IDs –   Adopt  a  structured  logging  library  (e.g.,  pino or
+winston with a JSON formatter). Attach a  trace_id/ request_id to each incoming request
+and log it along with events. Structured logs enable filtering and correlation across services and
+help identify performance bottlenecks. Include these IDs in HTTP responses so clients can report
+issues with a reference.
+User impact: Improved debugging and faster incident resolution.
+Complexity: Low to moderate—installing a logging library and adding middleware.
+Testing: Write integration tests to ensure logs include IDs and relevant metadata. Use test harness to
+search logs by ID.
+Rollback: Logging can run in parallel with existing console logs during testing.
+Instrumentation  and  Monitoring –   Next.js   15  introduces  an  instrumentation.js API  that
+exposes server lifecycle hooks and provides a standard way to observe request processing. Adding
+metrics  (latency,  error  counts)  for  endpoints  like  quote  fetch  and  scoring  cron  will  help  detect
+regressions and upstream outages.
+User impact: More reliable quotes and scoring, faster detection of failures.
+Complexity: Low—instrumentation functions are straightforward to implement.
+Testing: Verify metrics appear in monitoring dashboards and correlate with logs.
+Rollback: Instrumentation can be removed without affecting the app.
+14. 
+15. 
+16. 
+17. 
+18. 
+19. 
+20. 
+21. 
+5
+6
+22. 
+23. 
+24. 
+25. 
+26. 
+27. 
+28. 
+29. 
+30. 
+4
+
+3. UI/UX Improvement Ideas
+3.1 General Principles
+Reduce  Cognitive  Load –  According  to  Nielsen  Norman  Group,  forms  and  complex  workflows
+should  follow  the  principles  of  structure,  transparency,  clarity,  and  support.  Apply  these
+principles across onboarding, league creation, and drafting:
+Structure: Group related fields (e.g., league name, number of teams, scoring settings) and present
+them  step  by  step.  Avoid  large  ungrouped  forms;  progressive  disclosure  makes  tasks  feel
+manageable.
+Transparency: Explain rules and constraints before the user begins. For example, in the draft room
+show the budget limit, number of rounds, and snake‑order rules upfront.
+Clarity: Use concise labels and avoid jargon. Replace “on clock” with “It’s your turn – pick a ticker”.
+Support: Provide contextual help and inline validation messages. A small question‑mark icon can
+link to a modal explaining drafting strategies.
+Thoughtful Empty and Loading States – Carbon Design System notes that empty states should
+inform the user what would normally appear and guide them toward the next action. Every page
+should handle three states: loading (e.g., skeleton UI), empty (e.g., no leagues yet), and error . Use
+positive language (“Start by creating your first league”) and clear call‑to‑action buttons.
+Accessible  Dynamic  Updates –  Use  aria-live="polite" or  aria-live="assertive" on
+regions where scores, draft picks, or budgets update automatically. MDN explains that aria-live
+informs screen‑reader users when dynamic content changes. Additionally, only use ARIA when
+necessary and prefer semantic HTML elements.
+Use Native Form Enhancements – React 19’s  useActionState and  useOptimistic hooks
+manage  pending  states,  optimistic  updates,  and  error  handling  automatically.  By  migrating
+forms  to  use  these  APIs,  the  UI  can  show  loading  states  on  submit  buttons
+( disabled={isPending})  and  revert  optimistic  values  on  failure.  This  reduces  manual  state
+management and improves responsiveness.
+Optimize Performance for Scrollytelling – Implement content-visibility: auto on sections
+of the home page to tell browsers to skip rendering off‑screen elements until they scroll into view
+. For animated sections, use CSS scroll‑driven animations instead of JavaScript to leverage native
+browser optimizations. Reserve will-change for elements that change frequently and only after
+identifying performance issues.
+Enhance Trust and Transparency – Display the timestamp of the last scoring run and last quote
+retrieval. Provide a “Refresh” button that triggers manual quote fetches (behind API throttling) so
+users understand when data is stale. Consider surfacing warnings when fallback quotes are used.
+1. 
+11
+2. 
+3. 
+4. 
+5. 
+6. 
+10
+14
+7. 
+12
+13
+8. 
+7
+9. 
+9
+8
+10. 
+5
+
+3.2 Specific Feature Ideas
+Onboarding Wizard for League Creation – Break the league creation flow into several small steps:
+(1)  League  details,  (2)  Scoring  settings,  (3)  Invitations.  Show  progress  indicators  and  save
+intermediate  state.  Provide  example  defaults  and  tooltips  explaining  each  setting.  This  reduces
+cognitive load and increases completion rates.
+Draft Room Improvements –
+Add a side panel summarizing each team’s picks and remaining budgets. Use sticky positioning so
+this panel remains visible.
+Highlight the on‑clock team clearly with color or animation. Use a countdown timer to visualize time
+remaining.
+Implement search and filter defaults for the asset list (e.g., by sector , market cap). Remember filter
+preferences per user .
+Provide keyboard shortcuts and a command palette (already present in components/ui/command-
+palette.tsx) to quickly search tickers.
+User‑Facing Health Indicators – Add a small status indicator (e.g., green/yellow/red dot) showing
+the freshness of scores and quotes. Include tooltips like “Last score run: 2 min ago” or “Market data
+unavailable – showing fallback quotes”. This fosters trust.
+Responsive & Mobile‑Friendly Layouts – Ensure the scrollytelling homepage gracefully degrades
+on mobile. Use CSS media queries to disable complex scroll animations on narrow viewports or
+prefers‑reduced‑motion settings. For modals and sidebars, ensure they are keyboard accessible and
+trap focus appropriately.
+Dark Mode and Theming – Implement a theme switcher using CSS variables and a persistent
+setting in localStorage. Tailwind CSS supports dynamic themes; ensure color choices maintain
+sufficient contrast according to WCAG guidelines.
+Analytics and User Insights – Instrument key user journeys (signup, league creation, draft picks)
+with anonymized analytics. Track drop‑off points and optimize flows accordingly. Ensure compliance
+with privacy regulations.
+Progressive Web App Features – Enable offline capabilities (service workers) so users can view their
+team rosters or standings even when disconnected. Cache static assets and last‑known data. Provide
+a banner encouraging users to “Add to Home Screen.”
+4. Other Recommendations
+A11Y  Audit  and  Regression  Tests –   Conduct  a  comprehensive  accessibility  audit  (e.g.,  using
+axe‑core).  Expand  the  existing  tests/e2e/a11y-smoke.spec.ts into  more  thorough  checks
+1. 
+2. 
+3. 
+4. 
+5. 
+6. 
+7. 
+8. 
+9. 
+10. 
+11. 
+1. 
+6
+
+across all pages. Include keyboard navigation, focus order , contrast, and screen‑reader testing. Add
+visual regression tests for key components to catch style regressions.
+Testing  Enhancements –   Adopt  component‑level  snapshot  or  visual  testing  using  tools  like
+Storybook  +  Chromatic  or  Playwright’s  screenshot  comparisons.  Increase  unit  test  coverage  for
+lib/scoring.ts and  lib/trade-settlement.ts by  adding  edge  cases  (e.g.,  insufficient
+funds, partial trades). Use test data factories to reduce setup boilerplate.
+Comprehensive Error Handling – Wrap API calls with try/catch and map errors to user‑friendly
+messages. Provide error boundaries in React so a single component failure doesn’t crash the entire
+page. Display fallback UIs with options to retry.
+Documentation and Developer Onboarding – Keep the report and README up to date. Document
+the logic behind scoring and trade settlement so new developers understand the domain rules.
+Include sequence diagrams or flowcharts in docs/ to explain critical flows.
+Database Migration Safety – Create clear migration rollout and rollback procedures. Use tools like
+Prisma Migrate’s deploy and reset commands carefully and document the steps. Regularly test
+backup and restore procedures in staging environments.
+Conclusion
+FantasyStacks is already a well‑structured application with a solid technical stack and comprehensive test
+suite.  However ,  there  are  opportunities  to  improve  data  integrity,  reliability,  and  user  experience.
+Addressing concurrency issues with higher isolation levels and optimistic locking, adding idempotency keys,
+and implementing structured logging will strengthen backend robustness. On the front end, leveraging
+React 19’s new form capabilities, optimizing scrollytelling performance, and designing thoughtful empty/
+loading/error states based on established UX research will create a more polished and accessible product.
+By following the roadmap above and tying each improvement to user outcomes and risks, the team can
+incrementally enhance FantasyStacks while maintaining stability and trust.
+Transactions and batch queries (Reference) | Prisma Documentation
+https://www.prisma.io/docs/orm/prisma-client/queries/transactions
+REST API Best Practices: A Developer's Guide to Building Reliable APIs | Postman Blog
+https://blog.postman.com/rest-api-best-practices/
+How to Implement Optimistic Locking with Prisma in Node.js 
+https://oneuptime.com/blog/post/2026-01-25-optimistic-locking-prisma-nodejs/view
+Structured Logging: Best Practices & JSON Examples | Uptrace
+https://uptrace.dev/glossary/structured-logging
+React v19 – React
+https://react.dev/blog/2024/12/05/react-19
+CSS performance optimization - Learn web development | MDN
+https://developer .mozilla.org/en-US/docs/Learn_web_development/Extensions/Performance/CSS
+2. 
+3. 
+4. 
+5. 
+1 2
+3
+4
+5 6
+7
+8
+7
+
+content-visibility - CSS | MDN
+https://developer .mozilla.org/en-US/docs/Web/CSS/Reference/Properties/content-visibility
+Empty states – Carbon Design System
+https://v10.carbondesignsystem.com/patterns/empty-states-pattern/
+Few Guesses, More Success: 4 Principles to Reduce Cognitive Load in Forms - NN/G
+https://www.nngroup.com/articles/4-principles-reduce-cognitive-load/
+WAI-ARIA basics - Learn web development | MDN
+https://developer .mozilla.org/en-US/docs/Learn_web_development/Core/Accessibility/WAI-ARIA_basics
+9
+10 14
+11
+12 13
+8

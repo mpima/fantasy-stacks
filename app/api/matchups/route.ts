@@ -1,8 +1,10 @@
-import { NextResponse } from 'next/server';
-import { getMatchupsByLeague, createMatchup } from '@/lib/db';
-import { assertLeagueAccess, assertTeamInLeague, getRequiredUser } from '@/lib/authz';
-import { HttpError, isHttpError } from '@/lib/http-error';
 import { z } from 'zod';
+import { assertLeagueAccess, assertTeamInLeague, getRequiredUser } from '@/lib/authz';
+import { createMatchup, getMatchupsByLeague } from '@/lib/db/matchups';
+import { withIdempotency } from '@/lib/api/idempotency';
+import { readJsonBody, runApiRoute, type ApiLogContext } from '@/lib/api/response';
+import { HttpError } from '@/lib/http-error';
+import { assertCoherentMatchupWindow, assertDistinctMatchupTeams } from '@/lib/matchup-policy';
 
 const matchupSchema = z.object({
   leagueId: z.string().min(1),
@@ -13,64 +15,109 @@ const matchupSchema = z.object({
   endDate: z.string().datetime(),
 });
 
+type MatchupBody = z.infer<typeof matchupSchema>;
+
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const leagueId = searchParams.get('leagueId');
+  return runApiRoute({
+    request,
+    component: 'matchups-route',
+    event: 'list_matchups',
+    handler: async () => {
+      const { searchParams } = new URL(request.url);
+      const leagueId = searchParams.get('leagueId');
+      if (!leagueId) {
+        throw new HttpError(400, 'leagueId is required', { code: 'invalid_request' });
+      }
 
-  if (!leagueId) {
-    return NextResponse.json(
-      { error: 'leagueId is required' },
-      { status: 400 }
-    );
-  }
-
-  try {
-    const user = await getRequiredUser(request);
-    await assertLeagueAccess(user.id, leagueId);
-    const matchups = await getMatchupsByLeague(leagueId);
-    return NextResponse.json(matchups);
-  } catch (error) {
-    if (isHttpError(error)) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    console.error('Error fetching matchups:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch matchups' },
-      { status: 500 }
-    );
-  }
+      const user = await getRequiredUser(request);
+      await assertLeagueAccess(user.id, leagueId);
+      const matchups = await getMatchupsByLeague(leagueId);
+      return {
+        data: matchups,
+        log: {
+          userId: user.id,
+          leagueId,
+        },
+      };
+    },
+  });
 }
 
 export async function POST(request: Request) {
-  try {
-    const user = await getRequiredUser(request);
-    const body = await request.json();
-    const parsed = matchupSchema.parse(body);
-    const league = await assertLeagueAccess(user.id, parsed.leagueId);
-    if (league.ownerId !== user.id) {
-      throw new HttpError(403, 'Only the commissioner can create matchups');
-    }
+  let errorLogContext: ApiLogContext | undefined;
 
-    await assertTeamInLeague(parsed.homeTeamId, parsed.leagueId);
-    await assertTeamInLeague(parsed.awayTeamId, parsed.leagueId);
+  return runApiRoute({
+    request,
+    component: 'matchups-route',
+    event: 'create_matchup',
+    getErrorLogContext: () => errorLogContext,
+    handler: async (context) => {
+      const user = await getRequiredUser(request);
+      const body = matchupSchema.parse(await readJsonBody<MatchupBody>(request));
+      errorLogContext = {
+        userId: user.id,
+        leagueId: body.leagueId,
+        teamId: body.homeTeamId,
+        details: {
+          week: body.week,
+          awayTeamId: body.awayTeamId,
+          startDate: body.startDate,
+          endDate: body.endDate,
+        },
+      };
 
-    const matchup = await createMatchup({
-      ...parsed,
-      startDate: new Date(parsed.startDate),
-      endDate: new Date(parsed.endDate),
-    });
-    return NextResponse.json(matchup, { status: 201 });
-  } catch (error) {
-    if (isHttpError(error)) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-    console.error('Error creating matchup:', error);
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.flatten() }, { status: 400 });
-    }
-    return NextResponse.json(
-      { error: 'Failed to create matchup' },
-      { status: 500 }
-    );
-  }
+      const startDate = new Date(body.startDate);
+      const endDate = new Date(body.endDate);
+      assertDistinctMatchupTeams(body.homeTeamId, body.awayTeamId);
+      assertCoherentMatchupWindow(startDate, endDate);
+
+      const league = await assertLeagueAccess(user.id, body.leagueId);
+      if (league.ownerId !== user.id) {
+        throw new HttpError(403, 'Only the commissioner can create matchups', { code: 'forbidden' });
+      }
+
+      await assertTeamInLeague(body.homeTeamId, body.leagueId);
+      await assertTeamInLeague(body.awayTeamId, body.leagueId);
+
+      const result = await withIdempotency({
+        request,
+        context,
+        component: 'matchups-route',
+        userId: user.id,
+        route: context.path,
+        body,
+        execute: async () => {
+          const matchup = await createMatchup({
+            ...body,
+            startDate,
+            endDate,
+          });
+
+          return {
+            status: 201,
+            data: matchup,
+            log: {
+              userId: user.id,
+              leagueId: body.leagueId,
+              teamId: body.homeTeamId,
+              details: {
+                week: body.week,
+                awayTeamId: body.awayTeamId,
+              },
+            },
+          };
+        },
+      });
+
+      return {
+        ...result,
+        log: {
+          ...(result.log ?? {}),
+          userId: user.id,
+          leagueId: body.leagueId,
+          teamId: body.homeTeamId,
+        },
+      };
+    },
+  });
 }

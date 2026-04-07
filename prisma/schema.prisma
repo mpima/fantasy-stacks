@@ -7,38 +7,38 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url = env("DATABASE_URL")
+  url      = env("DATABASE_URL")
 }
 
 model User {
-  id            String    @id @default(cuid())
+  id            String             @id @default(cuid())
   name          String?
-  email         String?   @unique
+  email         String?            @unique
   emailVerified DateTime?
   image         String?
   accounts      Account[]
   sessions      Session[]
-  teams         Team[]    @relation("TeamMembers")
+  teams         Team[]             @relation("TeamMembers")
   memberships   LeagueMembership[]
-  ownedLeagues  League[]  @relation("LeagueOwner")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  ownedLeagues  League[]           @relation("LeagueOwner")
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
 }
 
 model Account {
-  id                 String  @id @default(cuid())
-  userId             String
-  type               String
-  provider           String
-  providerAccountId  String
-  refresh_token      String?
-  access_token       String?
-  expires_at         Int?
-  token_type         String?
-  scope              String?
-  id_token           String?
-  session_state      String?
-  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
 }
@@ -60,75 +60,83 @@ model VerificationToken {
 }
 
 model League {
-  id           String             @id @default(cuid())
+  id           String       @id @default(cuid())
   name         String
   description  String?
   startDate    DateTime
   endDate      DateTime
-  isPublic     Boolean            @default(true)
-  maxTeams     Int                @default(10)
-  draftBudget  Float              @default(100000)
-  status       LeagueStatus       @default(DRAFT)
+  isPublic     Boolean      @default(true)
+  maxTeams     Int          @default(10)
+  draftBudget  Float        @default(100000)
+  version      Int          @default(1)
+  status       LeagueStatus @default(DRAFT)
   scoringNotes String?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 
-  ownerId      String             @map("owner_id")
-  owner        User               @relation("LeagueOwner", fields: [ownerId], references: [id])
-  memberships  LeagueMembership[]
-  teams        Team[]
-  matchups     Matchup[]
-  draftPicks   DraftPick[]
-  transactions Transaction[]
+  ownerId       String             @map("owner_id")
+  owner         User               @relation("LeagueOwner", fields: [ownerId], references: [id])
+  memberships   LeagueMembership[]
+  teams         Team[]
+  matchups      Matchup[]
+  draftPicks    DraftPick[]
+  transactions  Transaction[]
+  ledgerEntries LedgerEntry[]
 
   @@index([ownerId])
   @@index([status])
 }
 
 model Team {
-  id            String    @id @default(cuid())
-  name          String
-  logo          String?
-  wins          Int       @default(0)
-  losses        Int       @default(0)
-  ties          Int       @default(0)
-  pointsFor     Float     @default(0)      @map("points_for")
-  pointsAgainst Float     @default(0)      @map("points_against")
-  streak        Int       @default(0)
+  id                   String   @id @default(cuid())
+  name                 String
+  logo                 String?
+  wins                 Int      @default(0)
+  losses               Int      @default(0)
+  ties                 Int      @default(0)
+  pointsFor            Float    @default(0) @map("points_for")
+  pointsAgainst        Float    @default(0) @map("points_against")
+  streak               Int      @default(0)
   draftBudgetRemaining Float    @default(100000) @map("draft_budget_remaining")
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  version              Int      @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
-  leagueId     String    @map("league_id")
-  league       League    @relation(fields: [leagueId], references: [id])
-  ownerId      String    @map("owner_id")
-  owner        User      @relation("TeamMembers", fields: [ownerId], references: [id])
-  holdings     Holding[]
-  homeMatchups Matchup[] @relation("HomeTeamMatchup")
-  awayMatchups Matchup[] @relation("AwayTeamMatchup")
-  draftPicks   DraftPick[]
-  transactions Transaction[]
-  counterpartyTransactions Transaction[] @relation("TransactionCounterparty")
+  leagueId                  String        @map("league_id")
+  league                    League        @relation(fields: [leagueId], references: [id])
+  ownerId                   String        @map("owner_id")
+  owner                     User          @relation("TeamMembers", fields: [ownerId], references: [id])
+  holdings                  Holding[]
+  homeMatchups              Matchup[]     @relation("HomeTeamMatchup")
+  awayMatchups              Matchup[]     @relation("AwayTeamMatchup")
+  matchupParticipants       MatchupParticipant[]
+  draftPicks                DraftPick[]
+  transactions              Transaction[]
+  counterpartyTransactions  Transaction[] @relation("TransactionCounterparty")
+  ledgerEntries             LedgerEntry[] @relation("LedgerTeam")
+  counterpartyLedgerEntries LedgerEntry[] @relation("LedgerCounterparty")
 
   @@index([leagueId])
   @@index([ownerId])
+  @@unique([leagueId, id])
 }
 
 model Asset {
-  id          String    @id @default(cuid())
-  symbol      String    @unique
-  name        String
-  exchange    String?
-  currency    String    @default("USD")
-  type        String
-  isActive    Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id        String   @id @default(cuid())
+  symbol    String   @unique
+  name      String
+  exchange  String?
+  currency  String   @default("USD")
+  type      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  holdings    Holding[]
-  quotes      Quote[]
-  draftPicks  DraftPick[]
-  transactions Transaction[]
+  holdings      Holding[]
+  quotes        Quote[]
+  draftPicks    DraftPick[]
+  transactions  Transaction[]
+  ledgerEntries LedgerEntry[]
 
   @@index([symbol])
   @@index([type])
@@ -138,19 +146,20 @@ model Holding {
   id          String    @id @default(cuid())
   quantity    Float
   averageCost Float     @map("average_cost")
+  version     Int       @default(1)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   lastPrice   Float?
   lastUpdated DateTime?
 
-  teamId      String    @map("team_id")
-  team        Team      @relation(fields: [teamId], references: [id])
-  assetId     String    @map("asset_id")
-  asset       Asset     @relation(fields: [assetId], references: [id])
+  teamId  String @map("team_id")
+  team    Team   @relation(fields: [teamId], references: [id])
+  assetId String @map("asset_id")
+  asset   Asset  @relation(fields: [assetId], references: [id])
 
+  @@unique([teamId, assetId])
   @@index([teamId])
   @@index([assetId])
-  @@unique([teamId, assetId])
 }
 
 model Quote {
@@ -166,13 +175,13 @@ model Quote {
   source        String   @default("api")
   timestamp     DateTime @default(now())
 
-  assetId       String   @map("asset_id")
-  asset         Asset    @relation(fields: [assetId], references: [id])
+  assetId String @map("asset_id")
+  asset   Asset  @relation(fields: [assetId], references: [id])
 
+  @@unique([assetId, asOf])
   @@index([assetId])
   @@index([timestamp])
   @@index([assetId, timestamp])
-  @@unique([assetId, asOf])
 }
 
 model Matchup {
@@ -189,63 +198,113 @@ model Matchup {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
-  leagueId       String        @map("league_id")
-  league         League        @relation(fields: [leagueId], references: [id])
-  homeTeamId     String        @map("home_team_id")
-  homeTeam       Team          @relation("HomeTeamMatchup", fields: [homeTeamId], references: [id])
-  awayTeamId     String        @map("away_team_id")
-  awayTeam       Team          @relation("AwayTeamMatchup", fields: [awayTeamId], references: [id])
+  leagueId   String @map("league_id")
+  league     League @relation(fields: [leagueId], references: [id])
+  homeTeamId String @map("home_team_id")
+  homeTeam   Team   @relation("HomeTeamMatchup", fields: [homeTeamId], references: [id])
+  awayTeamId String @map("away_team_id")
+  awayTeam   Team   @relation("AwayTeamMatchup", fields: [awayTeamId], references: [id])
+  participants MatchupParticipant[]
 
+  @@unique([leagueId, week, homeTeamId, awayTeamId])
+  @@unique([id, leagueId])
   @@index([leagueId])
   @@index([homeTeamId])
   @@index([awayTeamId])
   @@index([status])
-  @@unique([leagueId, week, homeTeamId, awayTeamId])
+}
+
+model MatchupParticipant {
+  matchupId  String               @map("matchup_id")
+  leagueId   String               @map("league_id")
+  teamId     String               @map("team_id")
+  week       Int
+  slot       MatchupParticipantSlot
+  startDate  DateTime             @map("start_date")
+  endDate    DateTime             @map("end_date")
+  createdAt  DateTime             @default(now())
+
+  matchup Matchup @relation(fields: [matchupId, leagueId], references: [id, leagueId], onDelete: Cascade)
+  team    Team    @relation(fields: [leagueId, teamId], references: [leagueId, id])
+
+  @@id([matchupId, teamId])
+  @@unique([matchupId, slot])
+  @@unique([leagueId, week, teamId])
+  @@index([teamId])
+  @@index([leagueId, startDate, endDate])
 }
 
 model DraftPick {
-  id          String    @id @default(cuid())
-  round       Int
-  pick        Int
-  overall     Int
-  madeAt      DateTime?
-  createdAt   DateTime  @default(now())
+  id        String    @id @default(cuid())
+  round     Int
+  pick      Int
+  overall   Int
+  madeAt    DateTime?
+  createdAt DateTime  @default(now())
 
-  leagueId    String    @map("league_id")
-  league      League    @relation(fields: [leagueId], references: [id])
-  teamId      String    @map("team_id")
-  team        Team      @relation(fields: [teamId], references: [id])
-  assetId     String?   @map("asset_id")
-  asset       Asset?    @relation(fields: [assetId], references: [id])
+  leagueId String  @map("league_id")
+  league   League  @relation(fields: [leagueId], references: [id])
+  teamId   String  @map("team_id")
+  team     Team    @relation(fields: [teamId], references: [id])
+  assetId  String? @map("asset_id")
+  asset    Asset?  @relation(fields: [assetId], references: [id])
 
-  @@index([leagueId])
-  @@index([teamId])
   @@unique([leagueId, round, pick])
   @@unique([leagueId, overall])
+  @@index([leagueId])
+  @@index([teamId])
 }
 
 model Transaction {
-  id                 String            @id @default(cuid())
-  type               TransactionType
-  status             TransactionStatus @default(PENDING)
-  details            Json?
-  processedAt        DateTime?         @map("processed_at")
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
+  id          String            @id @default(cuid())
+  type        TransactionType
+  status      TransactionStatus @default(PENDING)
+  details     Json?
+  processedAt DateTime?         @map("processed_at")
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
 
-  leagueId           String            @map("league_id")
-  league             League            @relation(fields: [leagueId], references: [id])
-  teamId             String            @map("team_id")
-  team               Team              @relation(fields: [teamId], references: [id])
-  counterpartyTeamId String?           @map("counterparty_team_id")
-  counterpartyTeam   Team?             @relation("TransactionCounterparty", fields: [counterpartyTeamId], references: [id])
-  assetId            String?           @map("asset_id")
-  asset              Asset?            @relation(fields: [assetId], references: [id])
+  leagueId           String  @map("league_id")
+  league             League  @relation(fields: [leagueId], references: [id])
+  teamId             String  @map("team_id")
+  team               Team    @relation(fields: [teamId], references: [id])
+  counterpartyTeamId String? @map("counterparty_team_id")
+  counterpartyTeam   Team?   @relation("TransactionCounterparty", fields: [counterpartyTeamId], references: [id])
+  assetId            String? @map("asset_id")
+  asset              Asset?  @relation(fields: [assetId], references: [id])
 
   @@index([leagueId])
   @@index([teamId])
   @@index([type])
   @@index([status])
+}
+
+model LedgerEntry {
+  id         String           @id @default(cuid())
+  entryType  LedgerEntryType  @map("entry_type")
+  sourceType LedgerSourceType @map("source_type")
+  sourceId   String           @map("source_id")
+  quantity   Float
+  price      Float?
+  cashDelta  Float?           @map("cash_delta")
+  occurredAt DateTime         @map("occurred_at")
+  metadata   Json?
+  createdAt  DateTime         @default(now())
+
+  leagueId           String  @map("league_id")
+  league             League  @relation(fields: [leagueId], references: [id])
+  teamId             String  @map("team_id")
+  team               Team    @relation("LedgerTeam", fields: [teamId], references: [id])
+  counterpartyTeamId String? @map("counterparty_team_id")
+  counterpartyTeam   Team?   @relation("LedgerCounterparty", fields: [counterpartyTeamId], references: [id])
+  assetId            String? @map("asset_id")
+  asset              Asset?  @relation(fields: [assetId], references: [id])
+
+  @@unique([sourceType, sourceId, teamId])
+  @@index([leagueId, occurredAt])
+  @@index([teamId, occurredAt])
+  @@index([assetId])
+  @@index([sourceType, sourceId])
 }
 
 model LeagueMembership {
@@ -265,6 +324,24 @@ model LeagueMembership {
   @@index([userId, status])
 }
 
+model IdempotencyRecord {
+  id           String           @id @default(cuid())
+  userId       String
+  method       String
+  route        String
+  key          String
+  requestHash  String           @map("request_hash")
+  state        IdempotencyState @default(IN_PROGRESS)
+  statusCode   Int?             @map("status_code")
+  responseBody Json?            @map("response_body")
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  expiresAt    DateTime         @map("expires_at")
+
+  @@unique([userId, method, route, key])
+  @@index([expiresAt])
+}
+
 enum LeagueStatus {
   DRAFT
   ACTIVE
@@ -278,6 +355,11 @@ enum MatchupStatus {
   COMPLETED
 }
 
+enum MatchupParticipantSlot {
+  HOME
+  AWAY
+}
+
 enum TransactionType {
   DRAFT
   TRADE
@@ -289,6 +371,18 @@ enum TransactionStatus {
   PENDING
   COMPLETED
   REJECTED
+  CANCELLED
+}
+
+enum LedgerEntryType {
+  DRAFT_ACQUISITION
+  TRADE_BUY
+  TRADE_SELL
+}
+
+enum LedgerSourceType {
+  DRAFT_PICK
+  TRANSACTION
 }
 
 enum MembershipRole {
@@ -300,4 +394,10 @@ enum MembershipStatus {
   PENDING
   ACTIVE
   REMOVED
+}
+
+enum IdempotencyState {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
 }
